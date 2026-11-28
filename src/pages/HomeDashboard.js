@@ -10,6 +10,7 @@ import { routineToWorkoutExercises } from './Routines';
 import UpNextCard from './UpNext';
 import GoalChallengeCard from './GoalChallenge';
 import { getNextPlannedSession, getSessionExercises, normalizeFitnessProfile, planMatchesProfile } from '../workoutPlan';
+import AnnouncementBanner from '../components/AnnouncementBanner';
 
 const dayLetters = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -78,6 +79,7 @@ function Dashboard() {
 
   return (
     <div className="space-y-6">
+      <AnnouncementBanner />
       <section className="relative overflow-hidden rounded-3xl bg-[#0f2a24] p-6 text-white shadow-card sm:p-8">
         <div aria-hidden="true" className="absolute -right-16 -top-20 h-72 w-72 rounded-full bg-[#c4ee4a]/20 blur-3xl" />
         <div className="relative flex flex-col gap-6 md:flex-row md:items-end md:justify-between">

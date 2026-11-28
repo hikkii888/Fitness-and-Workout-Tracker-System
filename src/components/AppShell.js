@@ -174,6 +174,7 @@ function AppShell({ section, children }) {
                   </div>
                   <Link className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-surface-2" to="/profile" role="menuitem"><Icon className="h-4 w-4" name="user" />Profile & settings</Link>
                   <Link className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-surface-2" to="/achievements" role="menuitem"><Icon className="h-4 w-4" name="trophy" />Achievements</Link>
+                  <Link className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-surface-2" to="/feedback" role="menuitem"><Icon className="h-4 w-4" name="message" />Send feedback</Link>
                   <button className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-danger hover:bg-danger/10" onClick={signOut} role="menuitem" type="button"><Icon className="h-4 w-4" name="logout" />Sign out</button>
                 </div>
               </>

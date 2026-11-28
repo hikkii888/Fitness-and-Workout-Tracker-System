@@ -12,6 +12,10 @@ import {
   listExercises,
   listWorkouts,
 } from './database.js';
+import { adminRouter } from './admin.js';
+import {
+  connectMongo, countApiUsage, getSettings, mongoDb, mongoStatus, requireMongo, trackEvent,
+} from './mongo.js';
 
 const app = express();
 const port = Number(process.env.PORT) || 3001;
@@ -124,20 +128,19 @@ function setPassword(userId, password) {
     .run(salt, hashPassword(password, salt), userId);
 }
 
-// Simple in-memory limiter for repeated failed sign-ins.
+// Simple in-memory limiter for repeated failed sign-ins. Limits come from the admin settings.
 const failedAttempts = new Map();
-const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
-const MAX_FAILED_ATTEMPTS = 10;
+const attemptWindowMs = () => getSettings().loginWindowMinutes * 60 * 1000;
 function attemptKey(request, email) {
   return `${request.ip}|${String(email || '').trim().toLowerCase()}`;
 }
 function isRateLimited(key) {
   const entry = failedAttempts.get(key);
-  return Boolean(entry && Date.now() - entry.first < ATTEMPT_WINDOW_MS && entry.count >= MAX_FAILED_ATTEMPTS);
+  return Boolean(entry && Date.now() - entry.first < attemptWindowMs() && entry.count >= getSettings().loginMaxAttempts);
 }
 function recordFailedAttempt(key) {
   const entry = failedAttempts.get(key);
-  if (!entry || Date.now() - entry.first >= ATTEMPT_WINDOW_MS) failedAttempts.set(key, { first: Date.now(), count: 1 });
+  if (!entry || Date.now() - entry.first >= attemptWindowMs()) failedAttempts.set(key, { first: Date.now(), count: 1 });
   else entry.count += 1;
 }
 
@@ -149,12 +152,17 @@ function isAdminEmail(email) {
   return adminEmails.includes(email.toLowerCase());
 }
 
+/** Admins come from ADMIN_EMAILS (cannot be revoked in the app) or are granted in the admin portal. */
+function isAdminUser(user) {
+  return isAdminEmail(user.email) || Boolean(user.is_admin);
+}
+
 function publicUser(user) {
   return {
     id: user.id,
     name: user.name,
     email: user.email,
-    isAdmin: isAdminEmail(user.email),
+    isAdmin: isAdminUser(user),
     createdAt: user.created_at,
     age: user.age,
     gender: user.gender,
@@ -222,7 +230,9 @@ function findSessionUser(request) {
     database.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
     return null;
   }
-  return database.prepare('SELECT * FROM users WHERE id = ?').get(session.user_id) || null;
+  const user = database.prepare('SELECT * FROM users WHERE id = ?').get(session.user_id);
+  // Disabled accounts lose access immediately, even with an existing session.
+  return user && !user.disabled_at ? user : null;
 }
 
 function requireAuth(request, response, next) {
@@ -235,7 +245,7 @@ function requireAuth(request, response, next) {
 
 function requireAdmin(request, response, next) {
   return requireAuth(request, response, () => {
-    if (!isAdminEmail(request.user.email)) {
+    if (!isAdminUser(request.user)) {
       return response.status(403).json({ error: 'Admin access is required.' });
     }
     return next();
@@ -342,6 +352,7 @@ async function proxyExerciseApi(request, response, resourcePath) {
   const sendCached = (state) => {
     response.setHeader('Content-Type', 'application/json; charset=utf-8');
     response.setHeader('X-Cache', state);
+    countApiUsage(state);
     return response.status(200).send(cached.body);
   };
   if (cached && Date.now() - cached.fetched_at < ttl) return sendCached('HIT');
@@ -366,10 +377,12 @@ async function proxyExerciseApi(request, response, resourcePath) {
       if (value) response.setHeader(header, value);
     }
     response.setHeader('X-Cache', 'MISS');
+    countApiUsage('MISS');
     return response.send(body);
   } catch (error) {
     if (cached) return sendCached('STALE');
     console.error('ExerciseAPI.dev request failed:', error);
+    countApiUsage('ERROR');
     return exerciseApiError(
       response,
       502,
@@ -381,7 +394,13 @@ async function proxyExerciseApi(request, response, resourcePath) {
 }
 
 app.get('/api/health', (_request, response) => {
-  response.json({ status: 'ok', database: 'connected' });
+  response.json({ status: 'ok', database: 'connected', mongodb: mongoStatus().connected ? 'connected' : 'not connected' });
+});
+
+/** Public app settings the sign-in screen and app need before or after sign-in. */
+app.get('/api/settings', (_request, response) => {
+  const { signupsEnabled, feedbackEnabled } = getSettings();
+  response.json({ signupsEnabled, feedbackEnabled });
 });
 
 app.get('/api/admin/overview', requireAdmin, (_request, response) => {
@@ -395,6 +414,8 @@ app.get('/api/admin/overview', requireAdmin, (_request, response) => {
   response.json(totals);
 });
 
+app.use('/api/admin', adminRouter({ requireAdmin, setPassword, isAdminEmail }));
+
 function startSession(response, userId) {
   const token = randomBytes(32).toString('base64url');
   database.prepare(`
@@ -406,6 +427,9 @@ function startSession(response, userId) {
 
 app.post('/api/auth/register', (request, response) => {
   const { name, email, password } = request.body ?? {};
+  if (!getSettings().signupsEnabled) {
+    return response.status(403).json({ error: 'New sign-ups are closed right now. Please try again later.' });
+  }
   if (isRateLimited(attemptKey(request, email))) {
     return response.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' });
   }
@@ -431,6 +455,7 @@ app.post('/api/auth/register', (request, response) => {
     claimLegacyData(userId);
     const user = database.prepare('SELECT * FROM users WHERE id = ?').get(userId);
     startSession(response, userId);
+    trackEvent('signup', userId);
     return response.status(201).json({ user: publicUser(user) });
   } catch (error) {
     if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
@@ -456,7 +481,11 @@ app.post('/api/auth/login', (request, response) => {
     recordFailedAttempt(key);
     return response.status(401).json({ error: 'Email or password is incorrect.' });
   }
+  if (user.disabled_at) {
+    return response.status(403).json({ error: 'This account has been disabled. Contact the site administrator.' });
+  }
   failedAttempts.delete(key);
+  trackEvent('login', user.id);
   // Upgrade passwords stored in the earlier build's format to the current format.
   if (!user.password_salt) setPassword(user.id, password);
   startSession(response, user.id);
@@ -612,8 +641,61 @@ app.delete('/api/auth/account', (request, response) => {
     return response.status(401).json({ error: 'Password is incorrect.' });
   }
   database.prepare('DELETE FROM users WHERE id = ?').run(request.user.id);
+  // Remove the member's feedback and usage events too; failures here must not block the deletion.
+  const mongo = mongoDb();
+  if (mongo) {
+    Promise.all([
+      mongo.collection('feedback').deleteMany({ userId: request.user.id }),
+      mongo.collection('events').deleteMany({ userId: request.user.id }),
+    ]).catch((error) => console.error('Could not remove MongoDB data for deleted account:', error.message));
+  }
   response.setHeader('Set-Cookie', clearSessionCookie(process.env.NODE_ENV === 'production'));
   return response.status(204).end();
+});
+
+// ---------------------------------------------------------------------------
+// Announcements and feedback (stored in MongoDB)
+// ---------------------------------------------------------------------------
+app.get('/api/announcements', async (_request, response) => {
+  const mongo = mongoDb();
+  if (!mongo) return response.json([]);
+  const now = new Date();
+  const items = await mongo.collection('announcements')
+    .find({ startsAt: { $lte: now }, $or: [{ endsAt: null }, { endsAt: { $gt: now } }] })
+    .sort({ startsAt: -1 }).limit(5).toArray();
+  return response.json(items.map(({ _id, title, message, level, startsAt }) => ({ id: String(_id), title, message, level, startsAt })));
+});
+
+const FEEDBACK_CATEGORIES = ['bug', 'idea', 'other'];
+
+app.get('/api/feedback', requireMongo, async (request, response) => {
+  const items = await mongoDb().collection('feedback').find({ userId: request.user.id }).sort({ createdAt: -1 }).limit(50).toArray();
+  response.json(items.map(({ _id, category, message, status, reply, repliedAt, createdAt }) => ({
+    id: String(_id), category, message, status, reply, repliedAt, createdAt,
+  })));
+});
+
+app.post('/api/feedback', requireMongo, async (request, response) => {
+  if (!getSettings().feedbackEnabled) return response.status(403).json({ error: 'Feedback is turned off right now.' });
+  const { category, message } = request.body ?? {};
+  if (!FEEDBACK_CATEGORIES.includes(category)) return badRequest(response, `Category must be one of: ${FEEDBACK_CATEGORIES.join(', ')}.`);
+  if (typeof message !== 'string' || message.trim().length < 5 || message.trim().length > 2000) {
+    return badRequest(response, 'Message must be 5 to 2000 characters.');
+  }
+  const document = {
+    userId: request.user.id,
+    userName: request.user.name,
+    userEmail: request.user.email,
+    category,
+    message: message.trim(),
+    status: 'open',
+    reply: null,
+    repliedAt: null,
+    createdAt: new Date(),
+  };
+  const { insertedId } = await mongoDb().collection('feedback').insertOne(document);
+  trackEvent('feedback_sent', request.user.id, { category });
+  return response.status(201).json({ id: String(insertedId), category, message: document.message, status: 'open', reply: null, repliedAt: null, createdAt: document.createdAt });
 });
 
 app.get('/api/body-weights', (request, response) => {
@@ -1014,6 +1096,7 @@ app.post('/api/workouts', (request, response) => {
     insertWorkoutExercises(result.lastInsertRowid, normalizedExercises);
     return Number(result.lastInsertRowid);
   })();
+  trackEvent('workout_saved', request.user.id, { exercises: normalizedExercises.length });
   return response.status(201).json(listWorkouts(request.user.id, sessionId)[0]);
 });
 
@@ -1218,6 +1301,7 @@ app.put('/api/challenge', (request, response) => {
       .run(request.user.id, targetWorkouts, lengthDays, startDate);
     return database.prepare('SELECT * FROM user_challenges WHERE id = ?').get(result.lastInsertRowid);
   })();
+  trackEvent('challenge_started', request.user.id, { targetWorkouts, lengthDays });
   return response.json(challengeRow(saved));
 });
 
@@ -1273,6 +1357,15 @@ setInterval(removeExpiredSessions, 6 * 60 * 60 * 1000).unref();
 const server = app.listen(port, '127.0.0.1', () => {
   console.log(`Workout API listening on http://127.0.0.1:${port}`);
 });
+
+// shortcut: one connection attempt at startup; restart the server after fixing MONGODB_URI.
+if (process.env.MONGODB_URI) {
+  connectMongo()
+    .then((db) => console.log(`MongoDB connected (database "${db.databaseName}").`))
+    .catch((error) => console.error(`MongoDB connection failed: ${error.message}. Admin features that need MongoDB are off until you fix MONGODB_URI and restart.`));
+} else {
+  console.log('MongoDB not configured (MONGODB_URI is empty). Audit log, announcements, feedback, and settings are off.');
+}
 server.on('error', (error) => {
   if (error.code === 'EADDRINUSE') {
     console.error(`Port ${port} is already in use — the app is probably already running in another terminal. Stop it (Ctrl+C) or set PORT to another value.`);

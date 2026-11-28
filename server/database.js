@@ -210,6 +210,9 @@ for (const [column, definition] of [
   ['target_weight_kg', 'REAL'],
   ['workout_time', 'TEXT'],
   ['reminder_minutes', 'INTEGER NOT NULL DEFAULT 15'],
+  // Admin portal: admins granted in the app (on top of ADMIN_EMAILS) and disabled accounts.
+  ['is_admin', 'INTEGER NOT NULL DEFAULT 0'],
+  ['disabled_at', 'TEXT'],
 ]) addColumnIfMissing('users', column, definition);
 
 addColumnIfMissing('user_fitness_profiles', 'split', "TEXT NOT NULL DEFAULT 'auto'");

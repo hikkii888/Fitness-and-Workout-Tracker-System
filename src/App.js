@@ -25,6 +25,7 @@ const HistoryScreen = lazy(() => import('./pages/WorkoutHistory'));
 const ProfileScreen = lazy(() => import('./pages/ProfilePage'));
 const AchievementsScreen = lazy(() => import('./pages/Achievements'));
 const Tools = lazy(() => import('./pages/Tools'));
+const FeedbackPage = lazy(() => import('./pages/FeedbackPage'));
 
 /** Scrolls to the top whenever the route changes. */
 function useRouterNavigation() {
@@ -250,7 +251,7 @@ function SignedInApp({ initialUser, onSignedOut }) {
             <Route element={<ProfileScreen />} path="/profile" />
             <Route element={<AchievementsScreen />} path="/achievements" />
             <Route element={<Tools />} path="/tools" />
-            <Route element={<Navigate replace to="/workout" />} path="/feedback" />
+            <Route element={<FeedbackPage />} path="/feedback" />
             <Route element={<Navigate replace to="/" />} path="/home" />
             <Route element={<ReturnAfterSignIn />} path="/login" />
             <Route element={<ReturnAfterSignIn />} path="/signup" />

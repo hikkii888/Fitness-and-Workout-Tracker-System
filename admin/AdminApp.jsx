@@ -3,7 +3,7 @@ import { apiRequest, sendJson } from '../src/api.js';
 import { ErrorAlert, Field, Spinner } from '../src/components/ui.js';
 import { applyTheme, readStoredTheme } from '../src/lib/theme.js';
 import Icon from '../src/pages/Icon.js';
-import AdminDashboard from '../src/pages/AdminDashboard.js';
+import AdminPortal from './AdminPortal.jsx';
 
 // In dev the member app runs on its own Vite port; when built, both are served by Express.
 const APP_URL = import.meta.env.DEV ? `${window.location.protocol}//${window.location.hostname}:5173/` : '/';
@@ -87,13 +87,13 @@ function AdminApp() {
         ) : user?.isAdmin ? (
           <>
             <ErrorAlert className="mb-4" message={error} />
-            <AdminDashboard />
+            <AdminPortal currentUser={user} />
           </>
         ) : user ? (
           <section aria-labelledby="admin-access-title" className="card card-pad mx-auto max-w-lg text-center">
             <p className="eyebrow">Admin access required</p>
             <h1 className="mt-2 text-xl font-bold" id="admin-access-title">This account can’t open the admin portal.</h1>
-            <p className="mt-2 text-sm text-muted">Sign in with an account listed in the server’s <code className="rounded bg-surface-2 px-1.5 py-0.5 text-xs">ADMIN_EMAILS</code> setting.</p>
+            <p className="mt-2 text-sm text-muted">Sign in with an account listed in the server’s <code className="rounded bg-surface-2 px-1.5 py-0.5 text-xs">ADMIN_EMAILS</code> setting, or ask an admin to make you one.</p>
             <ErrorAlert className="mt-4 text-left" message={error} />
             <button className="btn-primary mt-5" onClick={() => { setUser(null); setError(''); }} type="button">Use another account</button>
           </section>

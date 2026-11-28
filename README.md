@@ -78,7 +78,11 @@ The administrator portal is a separate website from the workout tracker. To gran
 ADMIN_EMAILS=admin@example.com npm run dev:admin
 ```
 
-This starts the API and the admin site at `http://localhost:5174`.
+This starts the API and the admin site at `http://localhost:5174`. Admins can also make other members admins from the portal.
+
+The portal has Overview (analytics), Members, Feedback, Announcements, Exercises, Audit log, and System tabs. Feedback,
+announcements, the audit log, usage events, and app settings are stored in **MongoDB**; set `MONGODB_URI` in `.env` to turn
+them on. See **[docs/MONGODB.md](docs/MONGODB.md)** for Atlas or local setup. Without MongoDB the rest of the app works as before.
 
 ### Production-style run
 
@@ -138,7 +142,19 @@ Every endpoint except `/api/health`, `/api/auth/register`, `/api/auth/login`, `/
 | `PATCH` | `/api/auth/profile` | Update name, email, photo, age, gender, phone, address, and preferences |
 | `PATCH` | `/api/auth/password` | Change password (signs out other sessions) |
 | `DELETE` | `/api/auth/account` | Delete the account (needs password) |
-| `GET` | `/api/admin/overview` | Platform totals (requires an email in `ADMIN_EMAILS`) |
+| `GET` | `/api/admin/overview` | Platform totals (admins only) |
+| `GET` / `PATCH` / `DELETE` | `/api/admin/users`, `/api/admin/users/:id` | Search members / disable, enable, make admin / delete |
+| `POST` | `/api/admin/users/:id/reset-password` | Set a one-time temporary password |
+| `GET` / `DELETE` | `/api/admin/exercises`, `/api/admin/exercises/:id` | Review / delete members' custom exercises |
+| `GET` | `/api/admin/analytics`, `/api/admin/status`, `/api/admin/api-usage` | Charts, MongoDB status, ExerciseAPI usage |
+| `DELETE` | `/api/admin/api-cache` | Clear the shared ExerciseAPI cache |
+| `GET` / `PUT` | `/api/admin/settings` | App settings (MongoDB) |
+| `GET` | `/api/admin/audit` | Audit log (MongoDB) |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/admin/announcements[/:id]` | Manage announcements (MongoDB) |
+| `GET` / `PATCH` | `/api/admin/feedback[/:id]` | Member feedback, status, reply (MongoDB) |
+| `GET` | `/api/announcements` | Live announcements for members |
+| `GET` / `POST` | `/api/feedback` | A member's own feedback / send feedback |
+| `GET` | `/api/settings` | Public settings (sign-ups and feedback on/off) |
 | `GET` / `PUT` / `DELETE` | `/api/body-weights`, `/api/body-weights/:date` | Body-weight log |
 | `GET` / `PUT` | `/api/fitness-goal` | Goal, days, experience, split |
 | `GET` / `PUT` | `/api/workout-plan` | Generated weekly plan |
@@ -174,9 +190,9 @@ Every endpoint except `/api/health`, `/api/auth/register`, `/api/auth/login`, `/
 
 ## Source structure
 
-- `src/pages/` contains the screens. File names match the original ownership: `HomeDashboard`, `FitnessGoalSelection`, `WorkoutPlan`, `ExerciseLibrary`, `ActiveWorkout` (with the post-workout feedback step), `AuthScreen`, `Achievements`, `WorkoutHistory`, `ProgressAnalytics`, `WorkoutSchedule`, `ProfilePage`, and `AdminDashboard`.
+- `src/pages/` contains the screens. File names match the original ownership: `HomeDashboard`, `FitnessGoalSelection`, `WorkoutPlan`, `ExerciseLibrary`, `ActiveWorkout` (with the post-workout feedback step), `AuthScreen`, `Achievements`, `WorkoutHistory`, `ProgressAnalytics`, `WorkoutSchedule`, `ProfilePage`, and `FeedbackPage`.
 - `src/components/` contains the shared UI kit, charts, and app shell (sidebar, top bar, and mobile tab bar).
 - `src/lib/` contains pure logic with tests: stats, the workout-session state, formatting, and theme.
 - `src/App.js` coordinates routing (`react-router-dom`) and app state.
-- `admin/` contains the standalone admin portal.
-- `server/` contains the Express API, authentication, and SQLite persistence.
+- `admin/` contains the standalone admin portal (one file per tab).
+- `server/` contains the Express API, authentication, and SQLite persistence; `server/admin.js` holds the admin API and `server/mongo.js` the MongoDB connection.
