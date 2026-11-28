@@ -20,7 +20,16 @@ function transformJsxInJavaScript() {
 
 export default defineConfig({
   plugins: [transformJsxInJavaScript(), react()],
+  // The app keeps JSX in .js files, which Vite's dependency scanner cannot parse.
+  // Listing the dependencies explicitly skips that scan (and its start-up error).
+  optimizeDeps: {
+    noDiscovery: true,
+    include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client', 'react-router-dom'],
+  },
   server: {
+    port: 5173,
+    // Fail clearly instead of silently moving to another port when the app is already running.
+    strictPort: true,
     proxy: {
       '/api': 'http://127.0.0.1:3001',
     },

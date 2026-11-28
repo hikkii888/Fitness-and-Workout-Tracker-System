@@ -126,6 +126,120 @@ if (!database.pragma('table_info(workout_sessions)').some((column) => column.nam
   database.exec('ALTER TABLE workout_sessions ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
 }
 
+// ---------------------------------------------------------------------------
+// Additive migrations for the upgraded platform (new tables / nullable columns only).
+// ---------------------------------------------------------------------------
+function addColumnIfMissing(table, column, definition) {
+  if (!database.pragma(`table_info(${table})`).some((item) => item.name === column)) {
+    database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+function tableExists(name) {
+  return Boolean(database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+}
+
+database.exec(`
+  CREATE TABLE IF NOT EXISTS body_weights (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    weight_kg REAL NOT NULL CHECK (weight_kg > 0 AND weight_kg < 700),
+    UNIQUE (user_id, date)
+  );
+  CREATE TABLE IF NOT EXISTS body_measurements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    waist_cm REAL,
+    chest_cm REAL,
+    hips_cm REAL,
+    arm_cm REAL,
+    thigh_cm REAL,
+    neck_cm REAL,
+    body_fat_pct REAL,
+    UNIQUE (user_id, date)
+  );
+  CREATE TABLE IF NOT EXISTS user_challenges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    target_workouts INTEGER NOT NULL CHECK (target_workouts BETWEEN 1 AND 200),
+    length_days INTEGER NOT NULL DEFAULT 30 CHECK (length_days BETWEEN 7 AND 120),
+    start_date TEXT NOT NULL,
+    ended_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS user_challenges_user_idx ON user_challenges(user_id);
+  CREATE TABLE IF NOT EXISTS exercise_api_cache (
+    cache_key TEXT PRIMARY KEY,
+    body TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS user_routines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    notes TEXT,
+    exercises_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS user_routines_user_idx ON user_routines(user_id);
+  CREATE INDEX IF NOT EXISTS workout_sessions_user_date_idx ON workout_sessions(user_id, date);
+  CREATE INDEX IF NOT EXISTS auth_sessions_user_idx ON auth_sessions(user_id);
+`);
+
+// Account columns. A database created by the earlier upgrade build has a users table
+// without the profile/salt columns, so every column is added only when missing.
+for (const [column, definition] of [
+  ['password_salt', 'TEXT'],
+  ['age', 'INTEGER'],
+  ['gender', 'TEXT'],
+  ['avatar_data_url', 'TEXT'],
+  ['phone', 'TEXT'],
+  ['address_line1', 'TEXT'],
+  ['address_line2', 'TEXT'],
+  ['city', 'TEXT'],
+  ['region', 'TEXT'],
+  ['postal_code', 'TEXT'],
+  ['country', 'TEXT'],
+  ['units', "TEXT NOT NULL DEFAULT 'kg'"],
+  ['theme', "TEXT NOT NULL DEFAULT 'system'"],
+  ['weekly_minutes_goal', 'INTEGER NOT NULL DEFAULT 150'],
+  ['height_cm', 'REAL'],
+  ['target_weight_kg', 'REAL'],
+  ['workout_time', 'TEXT'],
+  ['reminder_minutes', 'INTEGER NOT NULL DEFAULT 15'],
+]) addColumnIfMissing('users', column, definition);
+
+addColumnIfMissing('user_fitness_profiles', 'split', "TEXT NOT NULL DEFAULT 'auto'");
+addColumnIfMissing('workout_sessions', 'notes', 'TEXT');
+addColumnIfMissing('session_exercises', 'exercise_id', 'TEXT');
+addColumnIfMissing('session_exercises', 'category', 'TEXT');
+addColumnIfMissing('session_exercises', 'muscles', 'TEXT');
+addColumnIfMissing('user_routines', 'days_json', "TEXT NOT NULL DEFAULT '[]'");
+addColumnIfMissing('user_routines', 'time', 'TEXT');
+addColumnIfMissing('session_exercises', 'notes', 'TEXT');
+addColumnIfMissing('session_exercises', 'superset_group', 'TEXT');
+addColumnIfMissing('exercises', 'muscle', 'TEXT');
+
+// Sessions stored by the earlier upgrade build used ISO-text expiry times; this build
+// uses millisecond integers. Old sessions are removed (users simply sign in again).
+database.exec("DELETE FROM auth_sessions WHERE typeof(expires_at) != 'integer'");
+
+// Copy per-user data saved under the earlier upgrade build's table names.
+database.transaction(() => {
+  if (tableExists('user_favorites')) {
+    database.exec('INSERT OR IGNORE INTO user_favorite_exercises (user_id, exercise_id) SELECT user_id, exercise_id FROM user_favorites');
+  }
+  if (tableExists('user_workout_plans')) {
+    database.exec(`
+      INSERT OR IGNORE INTO user_generated_workout_plans (user_id, plan_json, updated_at)
+      SELECT user_id, plan_json, updated_at FROM user_workout_plans
+    `);
+  }
+})();
+
 database.exec(`
   UPDATE fitness_profile
   SET goal = CASE goal
@@ -167,8 +281,17 @@ const insertExercise = database.prepare(`
   INSERT OR IGNORE INTO exercises (id, name, category, level, sets, reps, instruction)
   VALUES (?, ?, ?, ?, ?, ?, ?)
 `);
+const seedMuscles = {
+  squat: 'Legs', 'push-up': 'Chest', bridge: 'Glutes', 'bird-dog': 'Core', lunge: 'Legs', row: 'Back',
+  plank: 'Core', 'dead-bug': 'Core', 'calf-raise': 'Calves', 'wall-push-up': 'Chest', 'shoulder-press': 'Shoulders',
+  'step-up': 'Legs', 'side-plank': 'Core', march: 'Full body', hinge: 'Hamstrings',
+};
+const setSeedMuscle = database.prepare('UPDATE exercises SET muscle = ? WHERE id = ? AND muscle IS NULL');
 const seed = database.transaction(() => {
-  for (const exercise of seedExercises) insertExercise.run(...exercise);
+  for (const exercise of seedExercises) {
+    insertExercise.run(...exercise);
+    setSeedMuscle.run(seedMuscles[exercise[0]], exercise[0]);
+  }
 });
 seed();
 
@@ -196,42 +319,63 @@ export function claimLegacyData(userId) {
   })();
 }
 
-export function listExercises(userId, { search = '', category = '', level = '' } = {}) {
+export function listExercises(userId, { search = '', category = '', level = '', equipment = '' } = {}) {
   return database.prepare(`
-    SELECT e.*,
-      EXISTS (SELECT 1 FROM user_favorite_exercises f
-        WHERE f.user_id = ? AND f.exercise_id = e.id) AS isFavorite,
-      EXISTS (SELECT 1 FROM user_plan_exercises p
-        WHERE p.user_id = ? AND p.exercise_id = e.id) AS isAdded
+    SELECT e.id, e.name, e.category, e.level, e.sets, e.reps, e.instruction, e.equipment, e.muscle,
+      e.owner_id IS NOT NULL AS isCustom,
+      EXISTS (SELECT 1 FROM user_favorite_exercises f WHERE f.user_id = @userId AND f.exercise_id = e.id) AS isFavorite,
+      EXISTS (SELECT 1 FROM user_plan_exercises p WHERE p.user_id = @userId AND p.exercise_id = e.id) AS isAdded
     FROM exercises e
-    WHERE (e.owner_id IS NULL OR e.owner_id = ?)
-      AND (? = '' OR e.name LIKE ? OR e.category LIKE ? OR e.level LIKE ?)
-      AND (? = '' OR e.category = ?)
-      AND (? = '' OR e.level = ?)
+    WHERE (e.owner_id IS NULL OR e.owner_id = @userId)
+      AND (@search = '' OR e.name LIKE @like OR e.category LIKE @like OR e.level LIKE @like OR COALESCE(e.muscle, '') LIKE @like)
+      AND (@category = '' OR e.category = @category)
+      AND (@level = '' OR e.level = @level)
+      AND (@equipment = '' OR e.equipment = @equipment)
     ORDER BY e.category, e.name
-  `).all(userId, userId, userId, search, `%${search}%`, `%${search}%`, `%${search}%`, category, category, level, level)
+  `).all({ userId, search, like: `%${search}%`, category, level, equipment })
     .map((exercise) => ({
       ...exercise,
       sets: Number(exercise.sets),
+      isCustom: Boolean(exercise.isCustom),
       isFavorite: Boolean(exercise.isFavorite),
       isAdded: Boolean(exercise.isAdded),
     }));
 }
 
-export function listWorkouts(userId) {
-  return database.prepare(`
-    SELECT s.*,
-      COALESCE(json_group_array(
-        CASE WHEN se.id IS NULL THEN NULL
-          ELSE json_object('name', se.exercise_name, 'sets', json(se.sets_json))
-        END
-      ) FILTER (WHERE se.id IS NOT NULL), '[]') AS exercises_json
-    FROM workout_sessions s
-    LEFT JOIN session_exercises se ON se.session_id = s.id
-    WHERE s.user_id = ?
-    GROUP BY s.id
-    ORDER BY s.date DESC, s.id DESC
-  `).all(userId).map((row) => ({
+export function getExercise(userId, exerciseId) {
+  return listExercises(userId).find((item) => item.id === exerciseId) || null;
+}
+
+/** Lists a user's workouts (or one workout) with exercises in logged order. */
+export function listWorkouts(userId, workoutId = null) {
+  const sessions = database.prepare(`
+    SELECT * FROM workout_sessions
+    WHERE user_id = ? AND (? IS NULL OR id = ?)
+    ORDER BY date DESC, id DESC
+  `).all(userId, workoutId, workoutId);
+  if (!sessions.length) return [];
+  const placeholders = sessions.map(() => '?').join(',');
+  const exerciseRows = database.prepare(`
+    SELECT session_id, exercise_name, exercise_id, category, muscles, notes, superset_group, sets_json
+    FROM session_exercises WHERE session_id IN (${placeholders})
+    ORDER BY id
+  `).all(...sessions.map((session) => session.id));
+  const bySession = new Map();
+  for (const row of exerciseRows) {
+    if (!bySession.has(row.session_id)) bySession.set(row.session_id, []);
+    let sets = [];
+    try { sets = JSON.parse(row.sets_json); } catch { sets = []; }
+    bySession.get(row.session_id).push({
+      name: row.exercise_name,
+      exerciseId: row.exercise_id || null,
+      category: row.category || null,
+      muscles: row.muscles || null,
+      notes: row.notes || '',
+      supersetGroup: row.superset_group || null,
+      sets,
+    });
+  }
+  return sessions.map((row) => ({
     id: row.id,
     name: row.name,
     date: row.date,
@@ -239,7 +383,8 @@ export function listWorkouts(userId) {
     status: row.status,
     difficulty: row.difficulty,
     feltPain: Boolean(row.felt_pain),
-    exercises: JSON.parse(row.exercises_json),
+    notes: row.notes || '',
+    exercises: bySession.get(row.id) || [],
   }));
 }
 
@@ -278,7 +423,7 @@ export function getProgressStats(userId) {
 
 export function getProgressBalance(userId) {
   return database.prepare(`
-    SELECT COALESCE(e.category, 'Other') AS category,
+    SELECT COALESCE(se.category, e.category, 'Other') AS category,
       COUNT(DISTINCT se.session_id) AS workouts,
       COALESCE(SUM((
         SELECT SUM(CAST(json_extract(item.value, '$.reps') AS INTEGER))
@@ -286,10 +431,9 @@ export function getProgressBalance(userId) {
         WHERE json_extract(item.value, '$.completed') = 1
       )), 0) AS volume
     FROM session_exercises se
-    JOIN workout_sessions s ON s.id = se.session_id
+    JOIN workout_sessions s ON s.id = se.session_id AND s.user_id = ?
     LEFT JOIN exercises e ON e.name = se.exercise_name
-    WHERE s.user_id = ?
-    GROUP BY category
+    GROUP BY 1
     ORDER BY volume DESC, category
   `).all(userId);
 }

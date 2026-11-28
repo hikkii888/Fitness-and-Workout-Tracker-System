@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../api';
+import { ErrorAlert, LoadingBlock, StatCard } from '../components/ui';
 import Icon from './Icon';
 
 function AdminDashboard() {
@@ -19,10 +20,10 @@ function AdminDashboard() {
   }, []);
 
   if (!overview && !error) {
-    return <p className="history-loading" role="status">Loading admin overview…</p>;
+    return <LoadingBlock label="Loading admin overview" rows={2} />;
   }
   if (!overview) {
-    return <p className="api-error" role="alert">The admin overview could not be loaded: {error}</p>;
+    return <ErrorAlert message={`The admin overview could not be loaded: ${error}`} />;
   }
 
   const metrics = [
@@ -33,33 +34,28 @@ function AdminDashboard() {
   ];
 
   return (
-    <section className="screen-stack admin-screen" aria-label="Admin overview">
-      <section className="admin-welcome">
+    <section aria-label="Admin overview" className="space-y-6">
+      <section className="card card-pad flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="eyebrow">PLATFORM OVERVIEW</p>
-          <h2>Welcome to your admin dashboard.</h2>
-          <p>Monitor membership, workout activity, and the exercise catalog in one place.</p>
+          <p className="eyebrow">Platform overview</p>
+          <h2 className="mt-1 text-xl font-bold tracking-tight">Welcome to your admin dashboard.</h2>
+          <p className="mt-1 text-sm text-muted">Monitor membership, workout activity, and the exercise catalog in one place.</p>
         </div>
-        <span className="admin-badge"><Icon name="chart" /> ADMIN</span>
+        <span className="chip-accent"><Icon className="h-3.5 w-3.5" name="chart" /> Admin</span>
       </section>
 
-      <div className="progress-metric-grid admin-metric-grid">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {metrics.map((metric) => (
-          <article className="progress-metric-card" key={metric.label}>
-            <span className="progress-metric-icon"><Icon name={metric.icon} /></span>
-            <strong>{metric.value.toLocaleString()}</strong>
-            <b>{metric.label}</b>
-            <small>{metric.detail}</small>
-          </article>
+          <StatCard hint={metric.detail} icon={metric.icon} key={metric.label} label={metric.label} value={metric.value.toLocaleString()} />
         ))}
       </div>
 
-      <section className="panel admin-info-panel">
-        <p className="eyebrow">ADMIN ACCESS</p>
-        <h3>Secure by configuration</h3>
-        <p>
+      <section className="card card-pad">
+        <p className="eyebrow">Admin access</p>
+        <h3 className="h-title mt-1">Secure by configuration</h3>
+        <p className="mt-2 text-sm text-muted">
           Admin access is granted to the email addresses configured in the server’s
-          {' '}<code>ADMIN_EMAILS</code> environment variable. Separate multiple addresses with commas.
+          {' '}<code className="rounded bg-surface-2 px-1.5 py-0.5 text-xs">ADMIN_EMAILS</code> environment variable. Separate multiple addresses with commas.
         </p>
       </section>
     </section>

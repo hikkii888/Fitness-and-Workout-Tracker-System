@@ -1,224 +1,241 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useApp } from '../context';
 import Icon from './Icon';
-import { apiRequest } from '../api';
-import { getNextPlannedSession, getSessionExercises, normalizeFitnessProfile } from '../workoutPlan';
+import { BarChart, Ring } from '../components/charts';
+import { Avatar, ErrorAlert, LoadingBlock, ProgressBar, SectionTitle, StatCard } from '../components/ui';
+import { formatDate, formatMinutes, formatVolume, greeting, localDateKey, pluralize, workoutDateKey } from '../lib/format';
+import { computeStreaks, dailySeries, summarize, workoutTotals } from '../lib/stats';
+import { routineToWorkoutExercises } from './Routines';
+import UpNextCard from './UpNext';
+import GoalChallengeCard from './GoalChallenge';
+import { getNextPlannedSession, getSessionExercises, normalizeFitnessProfile, planMatchesProfile } from '../workoutPlan';
 
-const weekdayLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const dayLetters = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-function localDateKey(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+export function RecentWorkouts({ workouts, limit = 5 }) {
+  const { units } = useApp();
+  if (!workouts.length) return <p className="py-6 text-center text-sm text-muted">No workouts yet — your sessions will show up here.</p>;
+  return (
+    <ul className="divide-y divide-line">
+      {workouts.slice(0, limit).map((workout) => {
+        const totals = workoutTotals(workout);
+        return (
+          <li key={workout.id}>
+            <Link className="-mx-2 flex items-center gap-3 rounded-xl px-2 py-3 transition hover:bg-surface-2" to={`/history/${workout.id}`}>
+              <span className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl bg-surface-2 leading-none">
+                <span className="text-[10px] font-semibold uppercase text-muted">{formatDate(workout.date, { month: 'short' })}</span>
+                <span className="text-sm font-bold">{formatDate(workout.date, { day: 'numeric' })}</span>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{workout.name}</span>
+                <span className="block truncate text-xs text-muted">
+                  {formatMinutes(workout.duration)} · {pluralize(totals.sets, 'set')}{totals.volume > 0 ? ` · ${formatVolume(totals.volume, units)}` : ''}
+                </span>
+              </span>
+              <Icon className="h-4 w-4 text-muted" name="chevron-right" />
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
-function HomeDashboard({
-  fitnessProfile,
-  userName,
-  avatarDataUrl,
-  workoutPlan,
-  onContinue,
-  onOpenPlan = onContinue,
-  onOpenProgress = onContinue,
-}) {
+function Dashboard() {
+  const { user, workouts, workoutsLoading, workoutsError, reloadWorkouts, fitnessProfile, workoutPlan, startWorkout, navigate, session, units, coreLoading, routines, challenge } = useApp();
   const [today] = useState(() => new Date());
-  const [workouts, setWorkouts] = useState([]);
-  const [loadError, setLoadError] = useState('');
-
-  useEffect(() => {
-    apiRequest('/workouts')
-      .then(setWorkouts)
-      .catch((requestError) => setLoadError(requestError.message));
-  }, []);
-
-  const todayKey = localDateKey(today);
-  const weekDays = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(today);
-    date.setHours(12, 0, 0, 0);
-    date.setDate(today.getDate() - ((today.getDay() + 6) % 7) + index);
-    return { date, key: localDateKey(date), day: weekdayLabels[index] };
-  });
-  const previousWeekMinutes = workouts
-    .filter((workout) => {
-      const workoutDate = workout.date.slice(0, 10);
-      const weekStart = weekDays[0].date;
-      const previousWeekStart = new Date(weekStart);
-      previousWeekStart.setDate(previousWeekStart.getDate() - 7);
-      return workoutDate >= localDateKey(previousWeekStart) && workoutDate < weekDays[0].key;
-    })
-    .reduce((total, workout) => total + workout.duration, 0);
-  const weeklyActivity = weekDays.map(({ key, day }) => {
-    const minutes = workouts
-      .filter((workout) => workout.date.slice(0, 10) === key)
-      .reduce((total, workout) => total + workout.duration, 0);
-    return { day, minutes, date: key };
-  });
-  const maxDailyMinutes = Math.max(...weeklyActivity.map(({ minutes }) => minutes), 1);
-  const activeMinutes = weeklyActivity.reduce((total, day) => total + day.minutes, 0);
-  const weeklyWorkouts = workouts.filter((workout) => weeklyActivity.some((day) => day.date === workout.date.slice(0, 10))).length;
   const profile = normalizeFitnessProfile(fitnessProfile);
-  const planMatchesProfile = Boolean(
-    workoutPlan
-    && profile
-    && workoutPlan.profile.goal === profile.goal
-    && workoutPlan.profile.days === profile.days
-    && workoutPlan.profile.experience === profile.experience,
-  );
-  const nextPlanned = planMatchesProfile
-    ? getNextPlannedSession(workoutPlan.sessions, workouts, today)
+  const planReady = planMatchesProfile(workoutPlan, profile);
+  const next = planReady ? getNextPlannedSession(workoutPlan.sessions, workouts, today) : null;
+  const nextIsToday = next?.date === localDateKey(today);
+
+  const week = dailySeries(workouts, 7, today);
+  const weekMinutes = week.reduce((total, day) => total + day.minutes, 0);
+  const weekWorkouts = week.reduce((total, day) => total + day.workouts, 0);
+  const lastWeek = dailySeries(workouts, 7, new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7));
+  const lastWeekMinutes = lastWeek.reduce((total, day) => total + day.minutes, 0);
+  const target = Number(profile?.days?.match(/\d/)?.[0]) || 3;
+  const streaks = computeStreaks(workouts, today);
+  const totals = summarize(workouts);
+  const todayKey = localDateKey(today);
+  const todays = workouts.filter((workout) => workoutDateKey(workout.date) === todayKey);
+  const todayTotals = summarize(todays);
+  const trend = lastWeekMinutes
+    ? Math.round(((weekMinutes - lastWeekMinutes) / lastWeekMinutes) * 100)
     : null;
-  const nextWorkout = nextPlanned?.session || null;
-  const isNextWorkoutToday = nextPlanned?.date === todayKey;
-  const noSessionsRemainingThisWeek = planMatchesProfile && !nextWorkout;
-  const workoutTarget = Number(profile?.days?.match(/\d/)?.[0]) || 4;
-  const currentStreak = (() => {
-    const workoutDates = new Set(workouts.map((workout) => workout.date.slice(0, 10)));
-    const streakDate = new Date(today);
-    if (!workoutDates.has(todayKey)) streakDate.setDate(streakDate.getDate() - 1);
-    let streak = 0;
-    while (workoutDates.has(localDateKey(streakDate))) {
-      streak += 1;
-      streakDate.setDate(streakDate.getDate() - 1);
-    }
-    return streak;
-  })();
-  const goalProgress = Math.min(100, Math.round((weeklyWorkouts / workoutTarget) * 100));
-  const activityTrend = previousWeekMinutes
-    ? `${Math.round(((activeMinutes - previousWeekMinutes) / previousWeekMinutes) * 100)}% from last week`
-    : activeMinutes ? 'First activity this week' : 'No activity yet';
+
+  // Routines scheduled on weekdays (from My Plan / the routine editor), in week order.
+  const scheduledRoutines = dayLetters.flatMap((day, index) => routines
+    .filter((routine) => routine.days?.some((scheduled) => scheduled.startsWith(day)))
+    .map((routine) => ({ routine, day, done: week[index]?.workouts > 0 })));
+
+  const quickStart = () => {
+    if (session) return navigate('/workout');
+    if (next) return startWorkout(next.session.name, getSessionExercises(next.session), { type: 'plan', sessionId: next.session.id });
+    return startWorkout('Quick workout', [], { type: 'quick' });
+  };
 
   return (
-    <div className="dashboard">
-      {loadError && <p className="api-error" role="alert">{loadError}</p>}
-      <section className="welcome-card">
-        <div className="welcome-copy">
-          <span className="streak-pill"><Icon name="flame" /> {currentStreak} day streak</span>
-          <h2>Good morning, {userName}.</h2>
-          <p>{noSessionsRemainingThisWeek
-            ? 'There are no more scheduled sessions this week. Your plan will be ready again next week.'
-            : profile ? `Your ${profile.goal.toLowerCase()} plan is ready. Keep building a consistent routine.` : 'You’re building a stronger routine. Let’s keep the momentum going.'}</p>
-          <button
-            className="primary-button"
-            type="button"
-            onClick={() => nextWorkout
-              ? onContinue(nextWorkout.name, getSessionExercises(nextWorkout))
-              : onOpenPlan()}
-          >
-            {nextWorkout
-              ? isNextWorkoutToday ? 'Start today’s workout' : 'Start next workout'
-              : noSessionsRemainingThisWeek ? 'View this week’s plan' : 'Set up your workout plan'} <Icon name="arrow" />
-          </button>
-        </div>
-        <div className="welcome-art" aria-hidden="true">
-          <div className="art-orbit art-orbit-outer" />
-          <div className="art-orbit art-orbit-inner" />
-          {avatarDataUrl ? (
-            <img className="welcome-profile-photo" src={avatarDataUrl} alt="" />
-          ) : (
-            <svg className="art-person" viewBox="0 0 180 230" role="presentation">
-              <ellipse cx="90" cy="218" fill="#39705a" opacity=".12" rx="47" ry="6" />
-              <g fill="none" stroke="#c98260" strokeLinecap="round" strokeLinejoin="round" strokeWidth="12">
-                <path d="M70 78C61 72 56 60 50 50L39 40" />
-                <path d="M110 78C119 72 124 60 130 50L141 40" />
-                <path d="M86 60v12" />
-                <path d="M74 154l-5 53M106 154l7 53" strokeWidth="17" />
-              </g>
-              <path d="M35 42l4-7 7 3M145 42l-4-7-7 3" fill="none" stroke="#c98260" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5" />
-              <path d="M66 78c0-7 10-12 24-12s24 5 24 12l6 57c-17 10-43 10-60 0z" fill="#24735a" />
-              <path d="M67 133c14 7 32 7 46 0l-2 23c-12 6-30 6-42 0z" fill="#194b40" />
-              <path d="M58 211c4-5 13-6 18-1l4 4H57zM105 210c5-4 14-2 18 2l2 2h-19z" fill="#193d35" />
-              <circle cx="90" cy="43" r="18" fill="#d99a76" />
-              <path d="M72 42c0-15 8-24 20-24 10 0 17 7 18 19-6-2-10-6-13-10-5 7-14 11-25 12z" fill="#263e35" />
-              <path d="M83 47h.5M97 47h.5" stroke="#50352c" strokeLinecap="round" strokeWidth="2.5" />
-              <path d="M86 55c3 2 6 2 9 0" fill="none" stroke="#a85f4b" strokeLinecap="round" strokeWidth="2" />
-              <path d="M76 88c7 5 21 5 28 0" fill="none" stroke="#74a98a" strokeLinecap="round" strokeWidth="3" />
-            </svg>
-          )}
-        </div>
-      </section>
-
-      <section className="daily-section" aria-labelledby="daily-plan-title">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">TODAY</p>
-            <h2 id="daily-plan-title">Your daily plan</h2>
-          </div>
-          <button className="text-link" type="button" onClick={onOpenPlan}>View full plan <Icon name="arrow" /></button>
-        </div>
-
-        <div className="stats-grid">
-          <article className="metric-card workout-card">
-            <span className="metric-icon mint-icon"><Icon name="bolt" /></span>
-            <div className="metric-content">
-              <p className="eyebrow">
-                {nextWorkout
-                  ? `${isNextWorkoutToday ? 'TODAY' : `UP NEXT · ${nextWorkout.day.toUpperCase()}`} · ABOUT ${Math.max(20, nextWorkout.exercises.length * 5)} MIN`
-                  : noSessionsRemainingThisWeek ? 'THIS WEEK' : 'PLAN NEEDED'}
-              </p>
-              <h3>{nextWorkout?.name || (noSessionsRemainingThisWeek ? 'No more sessions this week' : 'No workout scheduled')}</h3>
-              <p>{nextWorkout
-                ? `${nextWorkout.exercises.length} ExerciseAPI exercises plus warm-up and cool-down`
-                : noSessionsRemainingThisWeek
-                  ? `${weeklyWorkouts} workout${weeklyWorkouts === 1 ? '' : 's'} completed this week.`
-                  : 'Create your personalized plan to see your next session.'}</p>
+    <div className="space-y-6">
+      <section className="relative overflow-hidden rounded-3xl bg-[#0f2a24] p-6 text-white shadow-card sm:p-8">
+        <div aria-hidden="true" className="absolute -right-16 -top-20 h-72 w-72 rounded-full bg-[#c4ee4a]/20 blur-3xl" />
+        <div className="relative flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+          <div className="max-w-xl">
+            <div className="mb-3 flex flex-wrap gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">
+                <Icon className="h-3.5 w-3.5 text-[#c4ee4a]" name="flame" />{pluralize(streaks.current, 'day')} streak
+              </span>
+              {profile && <span className="inline-flex rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">{profile.goal} · {profile.experience}</span>}
             </div>
-            <button
-              className="play-button"
-              type="button"
-              onClick={() => nextWorkout
-                ? onContinue(nextWorkout.name, getSessionExercises(nextWorkout))
-                : onOpenPlan()}
-              aria-label={nextWorkout
-                ? `Start ${nextWorkout.name}`
-                : noSessionsRemainingThisWeek ? 'View this week’s plan' : 'Set up your workout plan'}
-            >
-              <Icon name="play" />
+            <div className="flex items-center gap-3">
+              {user.avatarDataUrl && <Avatar className="h-12 w-12 ring-2 ring-white/30" name={user.name} src={user.avatarDataUrl} />}
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{greeting(today)}, {user.name.split(' ')[0]}.</h1>
+            </div>
+            <p className="mt-2 text-sm text-white/70 sm:text-base">
+              {session
+                ? `“${session.name}” is in progress — pick up where you left off.`
+                : next
+                  ? `${nextIsToday ? 'Today' : `Next up on ${next.session.day}`}: ${next.session.name}. ${pluralize(next.session.exercises.length, 'exercise')} plus warm-up and cool-down.`
+                  : planReady
+                    ? weekWorkouts >= target
+                      ? 'You’ve hit this week’s planned sessions. Nice work — rest up or log a bonus workout.'
+                      : 'No more planned sessions this week. Your plan restarts on Monday — or log a bonus workout now.'
+                    : profile ? 'Generate your weekly plan to get daily sessions.' : 'Set a training goal to get a personalized weekly plan.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn h-12 bg-[#c4ee4a] px-5 text-[#0f2a24] hover:brightness-105" onClick={quickStart} type="button">
+              <Icon name="play" />{session ? 'Resume workout' : next ? (nextIsToday ? 'Start today’s workout' : 'Start next workout') : 'Quick start'}
             </button>
-          </article>
-          <article className="metric-card">
-            <span className="metric-icon peach-icon"><Icon name="flame" /></span>
-            <div className="metric-content metric-progress">
-              <p className="eyebrow">ACTIVE MINUTES</p>
-              <div className="metric-number">{activeMinutes} <span>/ 120</span></div>
-              <div className="progress-track"><span style={{ width: `${Math.min(100, Math.round((activeMinutes / 120) * 100))}%` }} /></div>
-            </div>
-          </article>
-          <article className="metric-card">
-            <span className="metric-icon lilac-icon"><Icon name="calendar" /></span>
-            <div className="metric-content metric-progress">
-              <p className="eyebrow">WEEKLY GOAL</p>
-              <div className="metric-number">{weeklyWorkouts} <span>/ {workoutTarget} workouts</span></div>
-              <div className="progress-track"><span style={{ width: `${goalProgress}%` }} /></div>
-            </div>
-          </article>
+            {!planReady && (
+              <button className="btn h-12 border border-white/20 px-5 text-white hover:bg-white/10" onClick={() => navigate(profile ? '/plan' : '/goals')} type="button">
+                {profile ? 'Open plan' : 'Set a training goal'}
+              </button>
+            )}
+          </div>
         </div>
       </section>
 
-      <section className="insights-grid" aria-label="Weekly activity and progress">
-        <article className="panel activity-panel">
-          <div className="panel-heading">
-            <div><p className="eyebrow">THIS WEEK</p><h3>Weekly activity</h3></div>
-            <span className="trend-pill">{activityTrend}</span>
-          </div>
-          <div className="activity-chart" role="img" aria-label={`Weekly workout minutes: ${weeklyActivity.map(({ day, minutes }) => `${day} ${minutes}`).join(', ')}`}>
-            {weeklyActivity.map(({ day, minutes, date }) => (
-              <div className="chart-column" key={date}>
-                <span className={`chart-bar ${date === todayKey ? 'is-highlighted' : ''}`} style={{ height: `${minutes ? Math.max(12, (minutes / maxDailyMinutes) * 100) : 4}%` }} />
-                <span className="chart-day">{day}</span>
+      <ErrorAlert message={workoutsError} onRetry={reloadWorkouts} />
+
+      {workoutsLoading || coreLoading ? <LoadingBlock label="Loading your dashboard" rows={3} /> : (
+        <>
+          <section aria-label="Totals" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            <StatCard hint={todays.length ? `${formatMinutes(todayTotals.minutes)} · ${pluralize(todayTotals.sets, 'set')} today` : 'Nothing logged today yet'} icon="calendar" label="Today" tone="accent" unit={todays.length === 1 ? 'workout' : 'workouts'} value={todays.length} />
+            <StatCard hint={`Longest: ${pluralize(streaks.longest, 'day')}`} icon="flame" label="Streak" tone="warning" unit={streaks.current === 1 ? 'day' : 'days'} value={streaks.current} />
+            <StatCard hint={`${formatMinutes(totals.minutes)} in total`} icon="dumbbell" label="All workouts" value={totals.workouts} />
+            <StatCard hint={totals.volume ? `${formatVolume(totals.volume, units)} lifted` : 'Log weights to track volume'} icon="layers" label="Sets done" tone="info" value={totals.sets.toLocaleString()} />
+          </section>
+
+          <section className={challenge ? 'grid gap-4 lg:grid-cols-[1.6fr_1fr]' : ''}>
+            <UpNextCard compact />
+            <GoalChallengeCard compact />
+          </section>
+
+          <section className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+            <article className="card card-pad">
+              <SectionTitle
+                action={trend !== null && (
+                  <span className={`chip ${trend >= 0 ? 'bg-success/12 text-success' : 'bg-danger/10 text-danger'}`}>
+                    {trend >= 0 ? '+' : ''}{trend}% vs last week
+                  </span>
+                )}
+                eyebrow="This week"
+                title="Weekly activity"
+              />
+              <BarChart
+                ariaLabel="Active minutes per day this week"
+                data={week.map((day, index) => ({
+                  label: dayLetters[index],
+                  title: formatDate(day.date, { weekday: 'long', month: 'short', day: 'numeric' }),
+                  value: day.minutes,
+                  highlight: day.key === todayKey,
+                }))}
+                emptyLabel="No workouts logged this week yet"
+                formatValue={(value) => `${value} min`}
+              />
+              <p className="mt-2 text-sm text-muted">{formatMinutes(weekMinutes)} active · {pluralize(weekWorkouts, 'workout')} this week</p>
+            </article>
+
+            <article className="card card-pad">
+              <SectionTitle eyebrow="Goals" title="Weekly goal check-in" />
+              <div className="flex items-center gap-5">
+                <Ring label={`${weekWorkouts} of ${target} workouts`} max={target} size={112} value={weekWorkouts}>
+                  <span className="text-2xl font-bold tabular-nums">{Math.min(100, Math.round((weekWorkouts / target) * 100))}%</span>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">sessions</span>
+                </Ring>
+                <div className="min-w-0 flex-1 space-y-4">
+                  <div>
+                    <div className="mb-1.5 flex justify-between text-xs"><span className="font-semibold">Workouts</span><span className="tabular-nums text-muted">{weekWorkouts} / {target}</span></div>
+                    <ProgressBar label="Weekly workouts" max={target} value={weekWorkouts} />
+                  </div>
+                  <div>
+                    <div className="mb-1.5 flex justify-between text-xs"><span className="font-semibold">Active minutes</span><span className="tabular-nums text-muted">{weekMinutes} / {user.weeklyMinutesGoal}</span></div>
+                    <ProgressBar label="Weekly active minutes" max={user.weeklyMinutesGoal} value={weekMinutes} />
+                  </div>
+                </div>
               </div>
-            ))}
-          </div>
-          <p className="activity-summary">{activeMinutes} active minutes · {weeklyWorkouts} workouts this week</p>
-        </article>
-        <article className="panel goal-panel">
-          <div className="panel-heading">
-            <div><p className="eyebrow">PROGRESS</p><h3>Goal check-in</h3></div>
-            <div className="goal-ring" aria-label={`${goalProgress} percent complete`}><span>{goalProgress}<small>%</small></span></div>
-          </div>
-          <p className="goal-caption">{weeklyWorkouts} of {workoutTarget} planned workouts completed this week.</p>
-          <div className="progress-track goal-track"><span style={{ width: `${goalProgress}%` }} /></div>
-          <button className="text-link" type="button" onClick={onOpenProgress}>See my progress <Icon name="arrow" /></button>
-        </article>
-      </section>
+              <p className="mt-4 text-xs text-muted">
+                {profile ? `Target from your plan: ${profile.days}.` : 'Set a fitness goal to choose your training days.'} Minutes goal can be changed in <Link className="font-semibold text-brand hover:underline" to="/profile">settings</Link>.
+              </p>
+            </article>
+          </section>
+
+          <section className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+            <article className="card card-pad">
+              <SectionTitle action={<Link className="btn-ghost btn-sm" to="/history">View all <Icon name="arrow" /></Link>} eyebrow="Recent" title="Workout history" />
+              <RecentWorkouts workouts={workouts} />
+            </article>
+            <article className="card card-pad">
+              <SectionTitle eyebrow="Plan" title={planReady ? 'This week’s sessions' : 'Your plan'} />
+              {planReady ? (
+                <ul className="space-y-2">
+                  {workoutPlan.sessions.map((planned) => {
+                    const dayIndex = dayLetters.indexOf(planned.day.slice(0, 3));
+                    const done = week[dayIndex]?.workouts > 0;
+                    return (
+                      <li className="flex items-center gap-3 rounded-xl border border-line px-3 py-2.5" key={planned.id}>
+                        <span className={`inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold ${next?.session.id === planned.id ? 'bg-accent text-accent-fg' : 'bg-surface-2 text-muted'}`}>{planned.day.slice(0, 2)}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold">{planned.focus}</span>
+                          <span className="block text-xs text-muted">{pluralize(planned.exercises.length, 'exercise')}</span>
+                        </span>
+                        {next?.session.id === planned.id
+                          ? <span className="chip-accent">Up next</span>
+                          : done && <Icon className="h-4 w-4 text-muted" name="check" />}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <div className="space-y-3 text-sm text-muted">
+                  <p>{profile ? 'Your plan isn’t generated for your current settings yet.' : 'Pick a goal, how often you can train, and your experience level.'}</p>
+                  <button className="btn-primary w-full" onClick={() => navigate(profile ? '/plan' : '/goals')} type="button">{profile ? 'Generate plan' : 'Set a training goal'}<Icon name="arrow" /></button>
+                </div>
+              )}
+              {scheduledRoutines.length > 0 && (
+                <div className="mt-4 border-t border-line pt-4">
+                  <p className="eyebrow mb-2">Your routines this week</p>
+                  <ul className="space-y-2">
+                    {scheduledRoutines.map(({ routine, day, done }) => (
+                      <li className="flex items-center gap-3 rounded-xl border border-line px-3 py-2.5" key={`${routine.id}-${day}`}>
+                        <span className={`inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold ${day === dayLetters[(today.getDay() + 6) % 7] ? 'bg-accent text-accent-fg' : 'bg-surface-2 text-muted'}`}>{day.slice(0, 2)}</span>
+                        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{routine.name}</span>
+                        {done
+                          ? <Icon className="h-4 w-4 text-muted" name="check" />
+                          : <button aria-label={`Start ${routine.name}`} className="btn-icon h-8 w-8" onClick={() => startWorkout(routine.name, routineToWorkoutExercises(routine), { type: 'routine', routineId: routine.id })} type="button"><Icon name="play" /></button>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </article>
+          </section>
+        </>
+      )}
     </div>
   );
 }
 
-export default HomeDashboard;
+export default Dashboard;

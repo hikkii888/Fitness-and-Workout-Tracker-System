@@ -6,6 +6,7 @@ import {
   getNextPlannedSession,
   getTrainingDays,
   normalizeFitnessProfile,
+  planMatchesProfile,
 } from './workoutPlan.js';
 
 function catalogExercise(id, category, primaryMuscles) {
@@ -44,6 +45,7 @@ test('normalizes saved profile values and supports all requested training freque
     goal: 'Improve Endurance',
     days: '4 days per week',
     experience: 'Intermediate',
+    split: 'auto',
   });
   assert.deepEqual(getTrainingDays('6 days per week'), [
     'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
@@ -154,4 +156,46 @@ test('prescribes different rest and work targets by experience', () => {
     [getExercisePrescription(exercise, 'Beginner').reps, getExercisePrescription(exercise, 'Intermediate').restSeconds, getExercisePrescription(exercise, 'Advanced').sets],
     ['10 reps', 90, 4],
   );
+});
+
+test('honours an explicitly chosen training split', () => {
+  const build = (split, days) => createWorkoutPlan({ goal: 'Build Muscle', days: `${days} days per week`, experience: 'Beginner', split }, {
+    exercises: exercisePool(),
+    warmups: recoveryPool('mobility', 10),
+    cooldowns: recoveryPool('stretching', 10),
+  });
+  assert.deepEqual(build('upper-lower', 4).sessions.map((session) => session.focus), ['Upper A', 'Lower A', 'Upper B', 'Lower B']);
+  assert.deepEqual(build('ppl', 3).sessions.map((session) => session.focus), ['Push', 'Pull', 'Legs']);
+  assert.deepEqual(build('full-body', 2).sessions.map((session) => session.focus), ['Full Body A', 'Full Body B']);
+  const pushDay = build('ppl', 3).sessions[0];
+  assert.ok(pushDay.exercises.every((exercise) => exercise.primaryMuscles.includes('pectoralis major')));
+  const plan = build('ppl', 3);
+  assert.equal(plan.profile.split, 'ppl');
+  assert.equal(planMatchesProfile(plan, { goal: 'Build Muscle', days: '3 days per week', experience: 'Beginner', split: 'ppl' }), true);
+  assert.equal(planMatchesProfile(plan, { goal: 'Build Muscle', days: '3 days per week', experience: 'Beginner', split: 'auto' }), false);
+});
+
+test('treats rear-delt exercises as pulling movements', () => {
+  const pool = [
+    ...exercisePool(),
+    catalogExercise('rear-delt-fly', 'strength', ['deltoid posterior']),
+  ];
+  const plan = createWorkoutPlan({ goal: 'Build Muscle', days: '3 days per week', experience: 'Beginner', split: 'ppl' }, {
+    exercises: pool,
+    warmups: recoveryPool('mobility', 10),
+    cooldowns: recoveryPool('stretching', 10),
+  });
+  assert.ok(!plan.sessions[0].exercises.some((exercise) => exercise.id === 'rear-delt-fly'));
+});
+
+test('keeps hamstring "biceps femoris" work off upper-body days', () => {
+  const hamCurl = { ...catalogExercise('leg-curl', 'strength', ['biceps femoris', 'semitendinosus']), mechanic: 'compound' };
+  const hamStretch = catalogExercise('ham-stretch', 'mobility', ['biceps femoris']);
+  const plan = createWorkoutPlan({ goal: 'Build Muscle', days: '2 days per week', experience: 'Beginner', split: 'upper-lower' }, {
+    exercises: [...exercisePool(), hamCurl],
+    warmups: [hamStretch, ...Array.from({ length: 4 }, (_, index) => catalogExercise(`shoulder-mob-${index}`, 'mobility', ['deltoid anterior']))],
+    cooldowns: recoveryPool('stretching', 10),
+  });
+  const upper = plan.sessions.find((session) => session.focus.startsWith('Upper'));
+  assert.ok(![...upper.warmup, ...upper.exercises].some((exercise) => ['leg-curl', 'ham-stretch'].includes(exercise.id)));
 });

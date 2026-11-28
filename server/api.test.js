@@ -181,8 +181,9 @@ test('exercise, plan, workout, and progress API workflows persist correctly', as
       body: JSON.stringify(profile),
     });
     assert.equal(saveResponse.status, 200);
-    assert.deepEqual(await saveResponse.json(), profile);
-    assert.deepEqual(await (await fetch(`${apiUrl}/fitness-goal`)).json(), profile);
+    // The training split defaults to "auto" when it is not provided.
+    assert.deepEqual(await saveResponse.json(), { ...profile, split: 'auto' });
+    assert.deepEqual(await (await fetch(`${apiUrl}/fitness-goal`)).json(), { ...profile, split: 'auto' });
 
     const invalidResponse = await fetch(`${apiUrl}/fitness-goal`, {
       method: 'PUT',

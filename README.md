@@ -1,36 +1,86 @@
 # Form — Fitness & Workout Tracker
 
-A React and Vite fitness tracker with a local Express API and SQLite database. Exercise favorites, planned exercises, completed sessions, workout feedback, history, and progress statistics persist in SQLite.
+A fitness platform built with React + Vite + Tailwind on the front end and Node + Express + SQLite on the back end. Exercise data comes from [ExerciseAPI.dev](https://exerciseapi.dev). The API key stays on the server.
+
+## Features
+
+- **Accounts**: sign up (`/signup`), sign in (`/login`), and sign out. Passwords are hashed with salted scrypt, sessions use an HttpOnly cookie, and failed logins are rate-limited. Each account's data is separate.
+- **Dashboard**: greeting, today's summary, weekly activity chart, totals, streak, weekly goal ring (sessions and active minutes), recent workouts, this week's plan, and a quick-start button.
+- **Workout logger**:
+  - Start from your plan, repeat a past workout, or start empty.
+  - Pause and resume the timer.
+  - Log weight, reps, or time for each set. Add or remove sets and exercises, and reorder exercises.
+  - Shows last time's numbers. The weight you enter is copied down to the remaining empty sets.
+  - A rest timer starts automatically when you tick a set (−15 s / +15 s / skip, with a beep).
+  - The workout survives a page refresh.
+  - The finish summary shows new personal records and asks for difficulty, pain, and notes.
+- **Exercise library**:
+  - ExerciseAPI.dev search with filters for muscle, category, equipment, difficulty, and video.
+  - Detail pages with video demos, instructions, tips, common mistakes, and variations.
+  - Favorites, add to your plan list, add to the current workout, and private custom exercises.
+- **Personalized plan**:
+  - Goal (Build Strength, Build Muscle, Lose Weight, Improve Fitness, Get Abs, Stay Active), days per week, and experience.
+  - Training split: Recommended, Full Body, Upper/Lower, or Push/Pull/Legs.
+  - Each session has a warm-up, main work, and cool-down. You can replace, add, or remove exercises.
+- **Schedule**: week view that matches planned sessions against the workouts you actually logged.
+- **Progress**:
+  - Weekly (12 weeks) and monthly (6 months) charts for workouts, minutes, sets, or volume.
+  - Consistency heatmap, goal-completion rates, and streaks.
+  - Per-exercise progression (top weight, estimated 1RM, volume, reps, time) and personal records.
+  - Body-weight trend and training balance.
+- **Muscle map**:
+  - A front and back body diagram on Progress shades the muscles you trained in the last 7 or 30 days, by completed sets.
+  - "Train by muscle" on the Workout page: tap up to 4 muscles and the app builds a workout from ExerciseAPI.dev at your level.
+- **Supersets and circuits**: link exercises with "Superset with next" (3 or more linked exercises form a circuit). No rest between linked exercises; the rest timer starts after the last one. Routines keep the links.
+- **Effort and notes**: optional effort rating per set (RPE 6–10, where 10 means no reps left) and a note per exercise. Both show in History and the CSV export.
+- **Body measurements**: waist, chest, hips, arm, thigh, neck, and body fat %. Stored in cm and shown in inches when you use pounds. Logged in Profile, with a trend chart on Progress.
+- **Saved routines, "next time" suggestions, Tools, and export**:
+  - Reusable workout templates.
+  - Weight and rep targets based on your last sessions (progressive overload).
+  - One-rep-max and plate calculators.
+  - A JSON backup and a CSV of every set.
+- **History**: grouped list with search and month filter. The detail view shows every set. You can edit everything (date, duration, notes, sets), delete, repeat, and compare two workouts.
+- **Profile & settings**:
+  - photo, name, email, age, gender, phone, and address;
+  - height, target weight, weekly minutes goal, and a body-weight log;
+  - kg/lb, light/dark/system theme, change password, sign out, and delete account.
+- **Admin portal**: a separate site (see below) showing platform totals to accounts listed in `ADMIN_EMAILS`.
+- **Achievements**: 12 badges calculated from your real history.
 
 ## Requirements
 
-- Node.js 22.13 or newer
+- Node.js 22.13 or newer (the `--env-file-if-exists` flag is used)
 - npm
 
 ## Run locally
 
 ```sh
 npm ci
+cp .env.example .env    # then put your ExerciseAPI.dev key in EXERCISEAPI_KEY
 npm run dev
 ```
 
-Open the Vite URL printed in the terminal (normally `http://localhost:5173`). The development command starts both the Vite frontend and the API on `http://127.0.0.1:3001`; Vite proxies `/api` requests to the API.
+Open http://localhost:5173. The API runs on http://127.0.0.1:3001, and Vite proxies `/api` to it.
 
-The SQLite file is created automatically at `data/fitness.sqlite` and is ignored by Git. To use another database file, set `DATABASE_PATH` before starting the API:
+**First run after upgrading:** create an account. The **first account created** on a database takes over the workouts, goal, generated plan, favorites, and saved exercises from the earlier single-user version. Later accounts start empty. Databases created by the earlier upgrade build are converted automatically on start-up. Existing accounts keep working, but everyone signs in once more.
+
+The SQLite file is `data/fitness.sqlite` (ignored by Git). To use another file:
 
 ```sh
 DATABASE_PATH=/path/to/fitness.sqlite npm run api
 ```
 
-The administrator portal is a separate website from the workout tracker. To grant administrator access, set the server-side `ADMIN_EMAILS` environment variable to a comma-separated list of existing account email addresses. For example:
+### Admin portal
+
+The administrator portal is a separate website from the workout tracker. To grant admin access, set `ADMIN_EMAILS` to a comma-separated list of existing account emails:
 
 ```sh
 ADMIN_EMAILS=admin@example.com npm run dev:admin
 ```
 
-This starts the API and standalone admin website at `http://localhost:5174`. Only configured accounts can access the portal or protected admin overview API.
+This starts the API and the admin site at `http://localhost:5174`.
 
-To serve both websites from a production API, build both frontends before starting the server:
+### Production-style run
 
 ```sh
 npm run build
@@ -38,118 +88,79 @@ npm run build:admin
 npm start
 ```
 
-The workout tracker is served at `/`, and the standalone administrator portal is served at `/admin/`.
+The tracker is served at `/` and the admin portal at `/admin/`, on `PORT` (default 3001).
 
-## ExerciseAPI.dev integration
-
-The Exercise Library includes an optional ExerciseAPI.dev catalog. The API key is read only by the Express server and is not included in browser code.
-
-1. Generate a key from the [ExerciseAPI.dev dashboard](https://exerciseapi.dev/dashboard).
-2. Copy `.env.example` to `.env`.
-3. Set `EXERCISEAPI_KEY` in `.env`, then restart `npm run dev`.
-
-Do not commit `.env` or paste the key into source files. `.env` is ignored by Git. Without a key, the ExerciseAPI.dev tab shows setup instructions and the local exercise catalog remains available.
-
-The browser caches exercise searches, details, categories, and muscle references per browser installation for 24 hours. Stale cache entries are shown while a refresh runs. Cached catalog data is stored in that browser's local storage; the server does not persist or share the third-party catalog cache.
-
-ExerciseAPI.dev results can also be saved from their catalog cards to the local SQLite library-plan list. Catalog images are shown when their media URLs are available; exercises with demos show a video player on the detail page.
-
-Fitness goal, training frequency, and experience preferences are saved in the local database. Submitting the goal form automatically searches and paginates ExerciseAPI.dev for matching exercise categories, core-muscle targets, and difficulty levels. The generated plan contains distinct sessions across the selected two to six training days, with API-sourced warm-ups, main exercises, and cool-downs; the other days are recovery days.
-
-Exercise names, instructions, target muscles, equipment, categories, and difficulty values are read from ExerciseAPI.dev. Sets, repetitions or duration, rest periods, workout focus labels, and warm-up/cool-down roles are application-generated recommendations, identified as such in the plan UI. Generated plans are stored in SQLite and can be regenerated, edited by replacing/adding/removing exercises, and tracked exercise by exercise. Workout sessions started from the schedule still save through the normal feedback flow and power Progress.
-
-The ExerciseAPI.dev integration follows its documented `GET /v1/exercises` filters (`category`, `muscle`, `level`, `limit`, `offset`, and `random`) and response shape. See the [provider documentation](https://exerciseapi.dev/llms.txt). The API key is sent only by the server using `X-API-Key`.
-
-Proxy routes:
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| `GET` | `/api/exercise-api/status` | Check whether a server-side ExerciseAPI.dev key is configured |
-| `GET` | `/api/exercise-api/exercises?q=bench&limit=20&offset=0` | Search and paginate ExerciseAPI.dev exercises |
-| `GET` | `/api/exercise-api/exercises/:id` | Retrieve full exercise details |
-| `GET` | `/api/exercise-api/categories` | Retrieve categories |
-| `GET` | `/api/exercise-api/muscles` | Retrieve muscle groups |
-
-Third-party API errors preserve the provider's error code, hint, documentation URL, retry header, and upgrade URL so the UI can present actionable feedback.
-
-For a production-style local run:
+## Checks
 
 ```sh
+npm test       # team API tests + upgrade/migration tests + plan generator + stats + workout session
+npm run lint
 npm run build
-npm start
 ```
 
-The Express server serves the built frontend when `dist/` exists. Set `PORT` to change the API/server port.
+## Database changes (additive only)
+
+The team's account tables (`users`, `auth_sessions`, `user_favorite_exercises`, `user_plan_exercises`, `user_fitness_profiles`, `user_generated_workout_plans`) are unchanged. Startup migrations only **add**:
+
+| Change | Purpose |
+|---|---|
+| `users` (new columns) | Preferences: `units`, `theme`, `weekly_minutes_goal`, `height_cm`, `target_weight_kg` |
+| `user_fitness_profiles.split` | Chosen training split |
+| `body_weights` | Body-weight log per user |
+| `workout_sessions.notes` | Workout notes |
+| `session_exercises.exercise_id`, `session_exercises.category` | Links logged exercises to the catalog |
+| `exercises.muscle` | Target-muscle label |
+| `session_exercises.muscles` | Muscles each logged exercise trained (for the muscle map) |
+| `session_exercises.notes`, `session_exercises.superset_group` | Per-exercise notes and superset links (RPE lives inside the sets JSON) |
+| `body_measurements` | Waist, chest, hips, arm, thigh, neck (cm), and body fat % per date |
+| `user_routines` | Saved routines |
+| `exercise_api_cache` | Shared server-side cache of ExerciseAPI.dev responses |
+
+Logged sets are still stored as JSON in `session_exercises.sets_json`. Each set now may also include `weight` (always kg) and `durationSeconds`. Older rows without these fields still work.
+
+The original `fitness_profile`, `generated_workout_plan`, `favorite_exercises`, and `plan_exercises` tables are left in place. They are no longer written to.
+
+Databases created by the earlier upgrade build are converted on start-up:
+
+- Missing account columns are added to `users`.
+- Rows from `user_favorites` and `user_workout_plans` are copied into the team's tables.
+- Old-format sessions are cleared.
+- Passwords stored in the old format still work and are converted to the current format on the next sign-in.
 
 ## API
 
-All endpoints are under `/api`. Successful list requests return JSON arrays; validation errors return a JSON `error` message and an appropriate HTTP status.
+Every endpoint except `/api/health`, `/api/auth/register`, `/api/auth/login`, `/api/auth/me`, and `/api/auth/logout` requires a signed-in session. State-changing requests must send JSON; form-encoded bodies are rejected as a CSRF guard.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `GET` | `/api/health` | Check API and database availability |
-| `POST` | `/api/auth/register` | Create an account and sign in |
-| `POST` | `/api/auth/login` | Sign in to an existing account |
-| `GET` | `/api/auth/me` | Read the signed-in account |
-| `GET` | `/api/admin/overview` | Read platform totals (requires an email in `ADMIN_EMAILS`) |
-| `PATCH` | `/api/auth/profile` | Update name, email, avatar, age, gender, phone, and address |
-| `PATCH` | `/api/auth/password` | Change the signed-in account password |
-| `POST` | `/api/auth/logout` | Sign out and clear the session |
-| `GET` / `PUT` | `/api/fitness-goal` | Read or save fitness goal, training frequency, and experience preferences |
-| `GET` / `PUT` | `/api/workout-plan` | Read or persist the generated ExerciseAPI.dev workout schedule |
-| `GET` | `/api/exercises?search=squat&category=Lower%20body&level=Beginner` | Search/filter the exercise catalog |
-| `GET` | `/api/exercises/:exerciseId` | Get one exercise |
-| `POST` / `PUT` / `DELETE` | `/api/exercises` or `/api/exercises/:exerciseId` | Create, update, or remove an exercise |
-| `PUT` / `DELETE` | `/api/favorites/:exerciseId` | Add or remove an exercise favorite |
-| `GET` | `/api/plan/exercises` | List exercises saved to the plan |
-| `PUT` / `DELETE` | `/api/plan/exercises/:exerciseId` | Add or remove a planned exercise |
-| `POST` | `/api/plan/external-exercises` | Save an ExerciseAPI.dev exercise to the local catalog and workout plan |
-| `GET` | `/api/workouts` | List completed workout sessions and logged sets |
-| `POST` | `/api/workouts` | Save a completed session and feedback |
-| `PUT` / `DELETE` | `/api/workouts/:id` | Edit or delete a saved session |
-| `GET` | `/api/progress` | Weekly workout, minute, and completed-rep totals |
-| `GET` | `/api/progress/balance` | Logged exercise volume grouped by category |
+| `POST` | `/api/auth/register` / `/api/auth/login` / `/api/auth/logout` | Create account / sign in / sign out |
+| `GET` | `/api/auth/me` | Current user (`{ user: null }` when signed out) |
+| `PATCH` | `/api/auth/profile` | Update name, email, photo, age, gender, phone, address, and preferences |
+| `PATCH` | `/api/auth/password` | Change password (signs out other sessions) |
+| `DELETE` | `/api/auth/account` | Delete the account (needs password) |
+| `GET` | `/api/admin/overview` | Platform totals (requires an email in `ADMIN_EMAILS`) |
+| `GET` / `PUT` / `DELETE` | `/api/body-weights`, `/api/body-weights/:date` | Body-weight log |
+| `GET` / `PUT` | `/api/fitness-goal` | Goal, days, experience, split |
+| `GET` / `PUT` | `/api/workout-plan` | Generated weekly plan |
+| `GET` / `POST` | `/api/exercises` | Catalog (shared + your custom) / create a custom exercise |
+| `GET` / `PUT` / `DELETE` | `/api/exercises/:id` | Read / edit / delete your custom exercise |
+| `GET` / `PUT` / `DELETE` | `/api/favorites`, `/api/favorites/:id` | Favorites |
+| `POST` | `/api/favorites/external-exercises` | Favorite an ExerciseAPI.dev exercise |
+| `GET` / `PUT` / `DELETE` | `/api/plan/exercises`, `/api/plan/exercises/:id` | Saved-exercise list |
+| `POST` | `/api/plan/external-exercises` | Save an ExerciseAPI.dev exercise to the list |
+| `GET` / `POST` | `/api/workouts` | List / save workouts (sets: `completed`, `reps`, `weight` kg, `durationSeconds`) |
+| `GET` / `PUT` / `DELETE` | `/api/workouts/:id` | Read / edit (incl. sets) / delete |
+| `GET` | `/api/progress`, `/api/progress/balance` | Weekly totals, category balance |
+| `GET` / `PUT` / `DELETE` | `/api/body-measurements`, `/api/body-measurements/:date` | Body measurements |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/routines`, `/api/routines/:id` | Saved routines |
+| `GET` | `/api/export` | Download all of the signed-in account's data (JSON) |
+| `GET` | `/api/exercise-api/{status,exercises,exercises/:id,categories,muscles,equipment}` | ExerciseAPI.dev proxy (allow-listed query params) |
 
-Example request to save a workout:
+## ExerciseAPI.dev notes
 
-```json
-{
-  "name": "Full Body Foundation",
-  "duration": 28,
-  "difficulty": "just-right",
-  "feltPain": false,
-  "exercises": [
-    {
-      "name": "Bodyweight Squat",
-      "sets": [
-        { "completed": true, "reps": 10 },
-        { "completed": true, "reps": 10 }
-      ]
-    }
-  ]
-}
-```
-
-Example request to add a catalog exercise:
-
-```json
-{
-  "id": "step-up",
-  "name": "Step-up",
-  "category": "Lower body",
-  "level": "Beginner",
-  "sets": 3,
-  "reps": "8 / side",
-  "instruction": "Plant your whole foot on a stable step and drive through your front heel."
-}
-```
-
-The tracker requires an account. Passwords are stored as salted scrypt hashes and
-sessions use random tokens in HTTP-only, SameSite=Lax cookies. Goals, generated
-plans, favorites, planned exercises, workout history, and profile details are
-scoped to the signed-in account. Existing single-user workout data is assigned
-to the first account created after upgrading the database. Back up
-`data/fitness.sqlite` to preserve local accounts and workouts.
+- The free tier allows about 100 requests per day and 20 results per request. The browser caches catalog responses for 24 hours and falls back to cached data when a request fails.
+- The API returns image *paths*, but no public image host is documented. Catalog cards therefore show a placeholder unless an image loads. Video demos (when provided) play normally.
+- Exercise names, instructions, and muscles come from ExerciseAPI.dev. Sets, reps, and rest are app recommendations.
 
 ## Team contributions
 
@@ -163,14 +174,9 @@ to the first account created after upgrading the database. Back up
 
 ## Source structure
 
-- `src/pages/` contains the dashboard screens and account screens.
-- `src/App.js` coordinates navigation and app state.
+- `src/pages/` contains the screens. File names match the original ownership: `HomeDashboard`, `FitnessGoalSelection`, `WorkoutPlan`, `ExerciseLibrary`, `ActiveWorkout` (with the post-workout feedback step), `AuthScreen`, `Achievements`, `WorkoutHistory`, `ProgressAnalytics`, `WorkoutSchedule`, `ProfilePage`, and `AdminDashboard`.
+- `src/components/` contains the shared UI kit, charts, and app shell (sidebar, top bar, and mobile tab bar).
+- `src/lib/` contains pure logic with tests: stats, the workout-session state, formatting, and theme.
+- `src/App.js` coordinates routing (`react-router-dom`) and app state.
+- `admin/` contains the standalone admin portal.
 - `server/` contains the Express API, authentication, and SQLite persistence.
-
-## Checks
-
-```sh
-npm test
-npm run lint
-npm run build
-```
