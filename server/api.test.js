@@ -8,7 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { MongoMemoryServer } from 'mongodb-memory-server';
 
+let mongoServer;
 let apiProcess;
 let apiUrl;
 let authCookie;
@@ -45,6 +47,8 @@ async function waitForApi() {
 }
 
 before(async () => {
+  // Accounts live in MongoDB: each test file gets its own throwaway MongoDB.
+  mongoServer = await MongoMemoryServer.create();
   temporaryDirectory = await mkdtemp(join(tmpdir(), 'fitness-tracker-api-'));
   const port = await getAvailablePort();
   apiUrl = `http://127.0.0.1:${port}/api`;
@@ -78,6 +82,8 @@ before(async () => {
   apiProcess = spawn(process.execPath, [fileURLToPath(new URL('./index.js', import.meta.url))], {
     env: {
       ...process.env,
+      MONGODB_URI: mongoServer.getUri(),
+      MONGODB_DB: 'form_test',
       DATABASE_PATH: databasePath,
       EXERCISEAPI_KEY: '',
       ADMIN_EMAILS: ' API-TEST@example.com ',
@@ -102,6 +108,7 @@ before(async () => {
 });
 
 after(async () => {
+  await mongoServer?.stop();
   if (apiProcess && apiProcess.exitCode === null) {
     apiProcess.kill('SIGTERM');
     await once(apiProcess, 'exit');

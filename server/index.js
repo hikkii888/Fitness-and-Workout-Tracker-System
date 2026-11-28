@@ -14,6 +14,10 @@ import {
 } from './database.js';
 import { adminRouter } from './admin.js';
 import {
+  DuplicateEmailError, checkDatabaseLink, countUsers, createSession, createUser, createUserIndexes, deleteSession,
+  deleteUser, deleteUserSessions, findSession, findUserByEmail, findUserById, migrateUsersToMongo, updateUser,
+} from './users.js';
+import {
   connectMongo, countApiUsage, getSettings, mongoDb, mongoStatus, requireMongo, trackEvent,
 } from './mongo.js';
 
@@ -124,8 +128,7 @@ function passwordMatches(user, password) {
 
 function setPassword(userId, password) {
   const salt = randomBytes(16).toString('hex');
-  database.prepare('UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?')
-    .run(salt, hashPassword(password, salt), userId);
+  return updateUser(userId, { password_salt: salt, password_hash: hashPassword(password, salt) });
 }
 
 // Simple in-memory limiter for repeated failed sign-ins. Limits come from the admin settings.
@@ -218,25 +221,19 @@ function clearSessionCookie(secure) {
   ].filter(Boolean).join('; ');
 }
 
-function findSessionUser(request) {
+async function findSessionUser(request) {
   const token = readSessionToken(request);
   if (!token) return null;
-  const tokenHash = hashToken(token);
-  const session = database.prepare(`
-    SELECT user_id, expires_at FROM auth_sessions WHERE token_hash = ?
-  `).get(tokenHash);
-  if (!session) return null;
-  if (session.expires_at <= Date.now()) {
-    database.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
-    return null;
-  }
-  const user = database.prepare('SELECT * FROM users WHERE id = ?').get(session.user_id);
+  const session = await findSession(hashToken(token));
+  // The TTL index removes expired sessions eventually; this check covers the gap.
+  if (!session || session.expiresAt.getTime() <= Date.now()) return null;
+  const user = await findUserById(session.userId);
   // Disabled accounts lose access immediately, even with an existing session.
   return user && !user.disabled_at ? user : null;
 }
 
-function requireAuth(request, response, next) {
-  const user = findSessionUser(request);
+async function requireAuth(request, response, next) {
+  const user = await findSessionUser(request);
   if (!user) return response.status(401).json({ error: 'Please sign in to continue.' });
   request.user = user;
   request.sessionToken = readSessionToken(request);
@@ -403,29 +400,25 @@ app.get('/api/settings', (_request, response) => {
   response.json({ signupsEnabled, feedbackEnabled });
 });
 
-app.get('/api/admin/overview', requireAdmin, (_request, response) => {
+app.get('/api/admin/overview', requireAdmin, async (_request, response) => {
   const totals = database.prepare(`
     SELECT
-      (SELECT COUNT(*) FROM users) AS users,
       (SELECT COUNT(*) FROM workout_sessions) AS workouts,
       (SELECT COUNT(*) FROM exercises) AS exercises,
       (SELECT COUNT(*) FROM workout_sessions WHERE date >= date('now', '-6 days')) AS workoutsLast7Days
   `).get();
-  response.json(totals);
+  response.json({ users: await countUsers(), ...totals });
 });
 
-app.use('/api/admin', adminRouter({ requireAdmin, setPassword, isAdminEmail }));
+app.use('/api/admin', adminRouter({ requireAdmin, setPassword, hashPassword, isAdminEmail }));
 
-function startSession(response, userId) {
+async function startSession(response, userId) {
   const token = randomBytes(32).toString('base64url');
-  database.prepare(`
-    INSERT INTO auth_sessions (token_hash, user_id, expires_at)
-    VALUES (?, ?, ?)
-  `).run(hashToken(token), userId, Date.now() + sessionDurationSeconds * 1000);
+  await createSession(hashToken(token), userId, Date.now() + sessionDurationSeconds * 1000);
   response.setHeader('Set-Cookie', sessionCookie(token, process.env.NODE_ENV === 'production'));
 }
 
-app.post('/api/auth/register', (request, response) => {
+app.post('/api/auth/register', async (request, response) => {
   const { name, email, password } = request.body ?? {};
   if (!getSettings().signupsEnabled) {
     return response.status(403).json({ error: 'New sign-ups are closed right now. Please try again later.' });
@@ -447,18 +440,13 @@ app.post('/api/auth/register', (request, response) => {
 
   const salt = randomBytes(16).toString('hex');
   try {
-    const result = database.prepare(`
-      INSERT INTO users (name, email, password_salt, password_hash)
-      VALUES (?, ?, ?, ?)
-    `).run(normalizedName, normalizedEmail, salt, hashPassword(password, salt));
-    const userId = Number(result.lastInsertRowid);
-    claimLegacyData(userId);
-    const user = database.prepare('SELECT * FROM users WHERE id = ?').get(userId);
-    startSession(response, userId);
-    trackEvent('signup', userId);
+    const user = await createUser({ name: normalizedName, email: normalizedEmail, passwordSalt: salt, passwordHash: hashPassword(password, salt) });
+    claimLegacyData(user.id);
+    await startSession(response, user.id);
+    trackEvent('signup', user.id);
     return response.status(201).json({ user: publicUser(user) });
   } catch (error) {
-    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+    if (error instanceof DuplicateEmailError) {
       recordFailedAttempt(attemptKey(request, email));
       return response.status(409).json({ error: 'An account with that email already exists.' });
     }
@@ -466,7 +454,7 @@ app.post('/api/auth/register', (request, response) => {
   }
 });
 
-app.post('/api/auth/login', (request, response) => {
+app.post('/api/auth/login', async (request, response) => {
   const { email, password } = request.body ?? {};
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
   if (!normalizedEmail || typeof password !== 'string' || password.length > 128) {
@@ -476,7 +464,7 @@ app.post('/api/auth/login', (request, response) => {
   if (isRateLimited(key)) {
     return response.status(429).json({ error: 'Too many sign-in attempts. Please wait a few minutes and try again.' });
   }
-  const user = database.prepare('SELECT * FROM users WHERE email = ?').get(normalizedEmail);
+  const user = await findUserByEmail(normalizedEmail);
   if (!passwordMatches(user, password)) {
     recordFailedAttempt(key);
     return response.status(401).json({ error: 'Email or password is incorrect.' });
@@ -487,27 +475,27 @@ app.post('/api/auth/login', (request, response) => {
   failedAttempts.delete(key);
   trackEvent('login', user.id);
   // Upgrade passwords stored in the earlier build's format to the current format.
-  if (!user.password_salt) setPassword(user.id, password);
-  startSession(response, user.id);
+  if (!user.password_salt) await setPassword(user.id, password);
+  await startSession(response, user.id);
   return response.json({ user: publicUser(user) });
 });
 
-app.get('/api/auth/me', (request, response) => {
-  const user = findSessionUser(request);
+app.get('/api/auth/me', async (request, response) => {
+  const user = await findSessionUser(request);
   if (!user && readSessionToken(request)) {
     response.setHeader('Set-Cookie', clearSessionCookie(process.env.NODE_ENV === 'production'));
   }
   return response.json({ user: user ? publicUser(user) : null });
 });
 
-app.post('/api/auth/logout', (request, response) => {
+app.post('/api/auth/logout', async (request, response) => {
   const token = readSessionToken(request);
-  if (token) database.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(hashToken(token));
+  if (token) await deleteSession(hashToken(token));
   response.setHeader('Set-Cookie', clearSessionCookie(process.env.NODE_ENV === 'production'));
   return response.status(204).end();
 });
 
-app.patch('/api/auth/profile', requireAuth, (request, response) => {
+app.patch('/api/auth/profile', requireAuth, async (request, response) => {
   const body = request.body ?? {};
   const columns = {
     name: ['name', (value) => value.trim()],
@@ -597,35 +585,26 @@ app.patch('/api/auth/profile', requireAuth, (request, response) => {
   }
 
   try {
-    database.prepare(`
-      UPDATE users
-      SET ${keys.map((key) => `${columns[key][0]} = ?`).join(', ')}
-      WHERE id = ?
-    `).run(...keys.map((key) => columns[key][1](body[key])), request.user.id);
+    const user = await updateUser(request.user.id, Object.fromEntries(keys.map((key) => [columns[key][0], columns[key][1](body[key])])));
+    return response.json({ user: publicUser(user) });
   } catch (error) {
-    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
-      return response.status(409).json({ error: 'An account with that email already exists.' });
-    }
+    if (error instanceof DuplicateEmailError) return response.status(409).json({ error: error.message });
     throw error;
   }
-  const user = database.prepare('SELECT * FROM users WHERE id = ?').get(request.user.id);
-  return response.json({ user: publicUser(user) });
 });
 
-app.patch('/api/auth/password', requireAuth, (request, response) => {
+app.patch('/api/auth/password', requireAuth, async (request, response) => {
   const { currentPassword, newPassword } = request.body ?? {};
   if (typeof currentPassword !== 'string' || typeof newPassword !== 'string'
     || currentPassword.length > 128 || newPassword.length < 8 || newPassword.length > 128) {
     return response.status(400).json({ error: 'Enter your current password and a new password of 8 to 128 characters.' });
   }
-  const user = database.prepare('SELECT password_salt, password_hash FROM users WHERE id = ?')
-    .get(request.user.id);
-  if (!passwordMatches(user, currentPassword)) {
+  if (!passwordMatches(request.user, currentPassword)) {
     return response.status(401).json({ error: 'Current password is incorrect.' });
   }
-  setPassword(request.user.id, newPassword);
-  database.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(request.user.id);
-  startSession(response, request.user.id);
+  await setPassword(request.user.id, newPassword);
+  await deleteUserSessions(request.user.id);
+  await startSession(response, request.user.id);
   return response.json({ message: 'Your password has been changed.' });
 });
 
@@ -634,21 +613,12 @@ app.use('/api', requireAuth);
 // ---------------------------------------------------------------------------
 // Account deletion and body weight
 // ---------------------------------------------------------------------------
-app.delete('/api/auth/account', (request, response) => {
+app.delete('/api/auth/account', async (request, response) => {
   const { password } = request.body ?? {};
-  const user = database.prepare('SELECT password_salt, password_hash FROM users WHERE id = ?').get(request.user.id);
-  if (typeof password !== 'string' || !passwordMatches(user, password)) {
+  if (typeof password !== 'string' || !passwordMatches(request.user, password)) {
     return response.status(401).json({ error: 'Password is incorrect.' });
   }
-  database.prepare('DELETE FROM users WHERE id = ?').run(request.user.id);
-  // Remove the member's feedback and usage events too; failures here must not block the deletion.
-  const mongo = mongoDb();
-  if (mongo) {
-    Promise.all([
-      mongo.collection('feedback').deleteMany({ userId: request.user.id }),
-      mongo.collection('events').deleteMany({ userId: request.user.id }),
-    ]).catch((error) => console.error('Could not remove MongoDB data for deleted account:', error.message));
-  }
+  await deleteUser(request.user.id);
   response.setHeader('Set-Cookie', clearSessionCookie(process.env.NODE_ENV === 'production'));
   return response.status(204).end();
 });
@@ -1348,29 +1318,38 @@ app.use((error, _request, response, _next) => {
 
 // Remove expired sessions periodically.
 const removeExpiredSessions = () => {
-  database.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').run(Date.now());
   database.prepare('DELETE FROM exercise_api_cache WHERE fetched_at <= ?').run(Date.now() - 30 * DAY_MS);
 };
 removeExpiredSessions();
 setInterval(removeExpiredSessions, 6 * 60 * 60 * 1000).unref();
 
-const server = app.listen(port, '127.0.0.1', () => {
-  console.log(`Workout API listening on http://127.0.0.1:${port}`);
-});
-
-// shortcut: one connection attempt at startup; restart the server after fixing MONGODB_URI.
-if (process.env.MONGODB_URI) {
-  connectMongo()
-    .then((db) => console.log(`MongoDB connected (database "${db.databaseName}").`))
-    .catch((error) => console.error(`MongoDB connection failed: ${error.message}. Admin features that need MongoDB are off until you fix MONGODB_URI and restart.`));
-} else {
-  console.log('MongoDB not configured (MONGODB_URI is empty). Audit log, announcements, feedback, and settings are off.');
-}
-server.on('error', (error) => {
-  if (error.code === 'EADDRINUSE') {
-    console.error(`Port ${port} is already in use — the app is probably already running in another terminal. Stop it (Ctrl+C) or set PORT to another value.`);
-  } else {
-    console.error(error);
+// Accounts live in MongoDB, so the API only starts once MongoDB is connected and existing accounts are moved over.
+async function start() {
+  if (!process.env.MONGODB_URI) {
+    console.error('MONGODB_URI is not set. Accounts are stored in MongoDB: add MONGODB_URI to .env (see docs/MONGODB.md) and restart.');
+    process.exit(1);
   }
-  process.exit(1);
-});
+  try {
+    const db = await connectMongo();
+    await createUserIndexes();
+    await checkDatabaseLink();
+    const { migrated, backup } = await migrateUsersToMongo();
+    if (migrated) console.log(`Moved ${migrated} account(s) from SQLite to MongoDB. SQLite backup: ${backup || 'none (in-memory database)'}`);
+    console.log(`MongoDB connected (database "${db.databaseName}").`);
+  } catch (error) {
+    console.error(`MongoDB start-up failed: ${error.message}`);
+    process.exit(1);
+  }
+  const server = app.listen(port, '127.0.0.1', () => {
+    console.log(`Workout API listening on http://127.0.0.1:${port}`);
+  });
+  server.on('error', (error) => {
+    if (error.code === 'EADDRINUSE') {
+      console.error(`Port ${port} is already in use — the app is probably already running in another terminal. Stop it (Ctrl+C) or set PORT to another value.`);
+    } else {
+      console.error(error);
+    }
+    process.exit(1);
+  });
+}
+start();

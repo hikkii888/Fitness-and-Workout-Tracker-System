@@ -56,7 +56,7 @@ A fitness platform built with React + Vite + Tailwind on the front end and Node 
 
 ```sh
 npm ci
-cp .env.example .env    # then put your ExerciseAPI.dev key in EXERCISEAPI_KEY
+cp .env.example .env    # then set EXERCISEAPI_KEY and MONGODB_URI (see docs/MONGODB.md)
 npm run dev
 ```
 
@@ -80,9 +80,13 @@ ADMIN_EMAILS=admin@example.com npm run dev:admin
 
 This starts the API and the admin site at `http://localhost:5174`. Admins can also make other members admins from the portal.
 
-The portal has Overview (analytics), Members, Feedback, Announcements, Exercises, Audit log, and System tabs. Feedback,
-announcements, the audit log, usage events, and app settings are stored in **MongoDB**; set `MONGODB_URI` in `.env` to turn
-them on. See **[docs/MONGODB.md](docs/MONGODB.md)** for Atlas or local setup. Without MongoDB the rest of the app works as before.
+The portal has Overview (analytics), Members (add, view, edit, disable, delete), Feedback, Announcements, Exercises, Audit
+log, and System tabs.
+
+**Databases:** accounts, sign-in sessions, feedback, announcements, the audit log, usage events, and app settings are stored
+in **MongoDB** (required: set `MONGODB_URI` in `.env`). Workouts, plans, routines and other training data stay in SQLite.
+Existing SQLite accounts move to MongoDB automatically on the first start, after a backup. See
+**[docs/MONGODB.md](docs/MONGODB.md)** for Atlas or local setup.
 
 ### Production-style run
 
@@ -143,7 +147,7 @@ Every endpoint except `/api/health`, `/api/auth/register`, `/api/auth/login`, `/
 | `PATCH` | `/api/auth/password` | Change password (signs out other sessions) |
 | `DELETE` | `/api/auth/account` | Delete the account (needs password) |
 | `GET` | `/api/admin/overview` | Platform totals (admins only) |
-| `GET` / `PATCH` / `DELETE` | `/api/admin/users`, `/api/admin/users/:id` | Search members / disable, enable, make admin / delete |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/api/admin/users`, `/api/admin/users/:id` | Members CRUD (MongoDB): search / create / edit name, email, disabled, admin / delete |
 | `POST` | `/api/admin/users/:id/reset-password` | Set a one-time temporary password |
 | `GET` / `DELETE` | `/api/admin/exercises`, `/api/admin/exercises/:id` | Review / delete members' custom exercises |
 | `GET` | `/api/admin/analytics`, `/api/admin/status`, `/api/admin/api-usage` | Charts, MongoDB status, ExerciseAPI usage |

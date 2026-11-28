@@ -1,9 +1,16 @@
-# MongoDB setup (admin features)
+# MongoDB setup
 
-Form keeps member data (accounts, workouts, plans, routines) in **SQLite**. The admin side uses **MongoDB**:
+**MongoDB is required.** Member **accounts and sign-in sessions** are stored in MongoDB, together with the admin data.
+Workouts, plans, routines, body weights, measurements, challenges and custom exercises stay in **SQLite** and point at the
+member's numeric user `id`. SQLite keeps one "link row" per member (the id only, no name, email or password) so its
+foreign keys and cascading deletes keep working.
 
 | Collection | What it stores | Used by |
 |---|---|---|
+| `users` | Accounts: `id`, name, email, password hash and salt, profile, preferences, `is_admin`, `disabled_at`, `created_at` | Sign-up, sign-in, Profile, Admin → Members (create, read, update, delete) |
+| `sessions` | Sign-in sessions (`_id` = token hash, `userId`, `expiresAt`); expired ones are deleted automatically by a TTL index | Every signed-in request |
+| `counters` | The next numeric user id | Creating accounts |
+| `meta` | Which SQLite database this MongoDB database belongs to | Start-up safety check |
 | `audit_logs` | Every admin action: who, what, to whom, when | Admin → Audit log |
 | `announcements` | Messages shown on members' dashboards, with start/end times | Admin → Announcements, member dashboard |
 | `feedback` | Bug reports and ideas from members, status, admin reply | Member → Send feedback, Admin → Feedback |
@@ -11,10 +18,19 @@ Form keeps member data (accounts, workouts, plans, routines) in **SQLite**. The 
 | `api_usage` | ExerciseAPI.dev requests per day (cache hit / miss / stale / error) | Admin → System |
 | `settings` | One document (`_id: "app"`): sign-ups on/off, feedback on/off, sign-in lock-out limits | Admin → System |
 
-MongoDB is optional. Without it the app runs normally; the admin sections above show "MongoDB is not set up yet" and the
-settings use their defaults. Members, custom exercises, and the overview charts that come from SQLite still work.
+Without `MONGODB_URI` (or if MongoDB can't be reached) the API stops at start-up with a clear message, because nobody
+could sign in. The server creates the collections and indexes on start-up; you don't need to create anything by hand.
 
-The server creates the collections and indexes on start-up. You don't need to create anything by hand.
+## Moving existing accounts (automatic, one time)
+
+On the first start with MongoDB, accounts still in SQLite are copied into MongoDB with the same ids and password hashes,
+so everyone keeps their password and data. Before that, a backup of the SQLite file is written next to it
+(`data/fitness.backup-before-mongo-users-<time>.sqlite`). Only after every account is in MongoDB are the SQLite rows reduced
+to link rows. Members sign in once more afterwards. If anything fails, nothing in SQLite is changed.
+
+**One MongoDB database per SQLite file.** User ids are shared between the two, so the first start links them. If a teammate
+points their own SQLite file at the same `MONGODB_DB`, the server refuses to start and asks for a new name: use
+`MONGODB_DB=form_<yourname>` each, or run one shared server for the whole team.
 
 ## What you need
 
@@ -57,8 +73,8 @@ MONGODB_URI=mongodb://127.0.0.1:27017
 
 ## Admin features at a glance
 
-- **Members:** search, view a member's goal and recent workouts, disable/enable, make admin, reset password (a one-time
-  temporary password is shown), delete. Admins listed in `ADMIN_EMAILS` can't be demoted in the app, and you can't disable,
+- **Members (full CRUD on the MongoDB `users` collection):** add a member (with a password or a generated temporary one),
+  search and view (goal, recent workouts), edit name and email, disable/enable, make admin, reset password, delete. Admins listed in `ADMIN_EMAILS` can't be demoted in the app, and you can't disable,
   demote, or delete yourself. Disabled members are signed out immediately and can't sign in.
 - **Feedback:** members send from the account menu → *Send feedback*. Admins filter by status, reply, and mark done; the member
   sees the reply on their Feedback page.
@@ -67,7 +83,7 @@ MONGODB_URI=mongodb://127.0.0.1:27017
 - **Audit log:** every action above, filterable, with "Load older".
 - **System:** MongoDB status, app settings, ExerciseAPI.dev usage per day, and a button to clear the shared API cache.
 
-Deleting a member (by an admin or by the member) also removes their feedback and usage events from MongoDB.
+Deleting a member (by an admin or by the member) removes their MongoDB user, sessions, feedback and events, and all their SQLite data.
 
 ## Tests
 

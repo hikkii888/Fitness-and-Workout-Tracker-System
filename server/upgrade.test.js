@@ -9,13 +9,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { MongoMemoryServer } from 'mongodb-memory-server';
 
 // Tests for the platform upgrade: migration from the earlier upgrade build's schema,
 // workout logging with weights, body weight, preferences, and per-account privacy.
 
+let mongoServer;
 let apiProcess;
 let apiUrl;
 let temporaryDirectory;
+let databasePath;
 let processOutput = '';
 
 async function getAvailablePort() {
@@ -59,8 +62,10 @@ function earlierBuildHash(password) {
 }
 
 before(async () => {
+  // Accounts live in MongoDB: each test file gets its own throwaway MongoDB.
+  mongoServer = await MongoMemoryServer.create();
   temporaryDirectory = await mkdtemp(join(tmpdir(), 'fitness-upgrade-api-'));
-  const databasePath = join(temporaryDirectory, 'test.sqlite');
+  databasePath = join(temporaryDirectory, 'test.sqlite');
 
   // A database written by the earlier upgrade build (different users/sessions layout).
   const earlier = new Database(databasePath);
@@ -111,7 +116,7 @@ before(async () => {
   const port = await getAvailablePort();
   apiUrl = `http://127.0.0.1:${port}/api`;
   apiProcess = spawn(process.execPath, [fileURLToPath(new URL('./index.js', import.meta.url))], {
-    env: { ...process.env, DATABASE_PATH: databasePath, EXERCISEAPI_KEY: '', ADMIN_EMAILS: '', PORT: String(port) },
+    env: { ...process.env, MONGODB_URI: mongoServer.getUri(), MONGODB_DB: 'form_test', DATABASE_PATH: databasePath, EXERCISEAPI_KEY: '', ADMIN_EMAILS: '', PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   apiProcess.stdout.on('data', (data) => { processOutput += data.toString(); });
@@ -128,6 +133,7 @@ before(async () => {
 });
 
 after(async () => {
+  await mongoServer?.stop();
   if (apiProcess && apiProcess.exitCode === null) {
     apiProcess.kill('SIGTERM');
     await once(apiProcess, 'exit');
@@ -152,6 +158,14 @@ test('migrates a database from the earlier upgrade build', async (context) => {
     assert.deepEqual(favorites.map((exercise) => exercise.id), ['squat']);
     const plan = await (await earlyUser.fetch('/workout-plan')).json();
     assert.equal(plan.profile.goal, 'Build Strength');
+  });
+
+  await context.test('the account moved to MongoDB; SQLite keeps only an id link row and a backup', async () => {
+    const sqlite = new Database(databasePath, { readonly: true });
+    const row = sqlite.prepare('SELECT name, email, password_hash FROM users WHERE id = 1').get();
+    sqlite.close();
+    assert.deepEqual(row, { name: '', email: 'user-1@users.mongodb', password_hash: '' });
+    assert.match(processOutput, /Moved 1 account\(s\) from SQLite to MongoDB\. SQLite backup: .*fitness\.backup-before-mongo-users-\d+\.sqlite/);
   });
 
   await context.test('the password is upgraded to the current format on sign-in and still works', async () => {

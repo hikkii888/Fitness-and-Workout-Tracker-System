@@ -9,10 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { MongoMemoryServer } from 'mongodb-memory-server';
 
 // Tests for the shared ExerciseAPI.dev cache, saved routines, and data export.
 // A small fake ExerciseAPI server stands in for the real one.
 
+let mongoServer;
 let apiProcess;
 let apiUrl;
 let fakeApi;
@@ -54,6 +56,8 @@ const alice = createClient();
 const bob = createClient();
 
 before(async () => {
+  // Accounts live in MongoDB: each test file gets its own throwaway MongoDB.
+  mongoServer = await MongoMemoryServer.create();
   temporaryDirectory = await mkdtemp(join(tmpdir(), 'fitness-features-api-'));
   databasePath = join(temporaryDirectory, 'test.sqlite');
   fakeApi = createHttpServer((request, response) => {
@@ -77,6 +81,8 @@ before(async () => {
   apiProcess = spawn(process.execPath, [fileURLToPath(new URL('./index.js', import.meta.url))], {
     env: {
       ...process.env,
+      MONGODB_URI: mongoServer.getUri(),
+      MONGODB_DB: 'form_test',
       DATABASE_PATH: databasePath,
       EXERCISEAPI_KEY: 'test-key',
       EXERCISEAPI_BASE_URL: `http://127.0.0.1:${fakeApi.address().port}/v1`,
@@ -101,6 +107,7 @@ before(async () => {
 });
 
 after(async () => {
+  await mongoServer?.stop();
   if (apiProcess && apiProcess.exitCode === null) {
     apiProcess.kill('SIGTERM');
     await once(apiProcess, 'exit');

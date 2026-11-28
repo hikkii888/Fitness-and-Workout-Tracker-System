@@ -4,6 +4,10 @@ import { database } from './database.js';
 import {
   DEFAULT_SETTINGS, getSettings, mongoDb, mongoStatus, recordAudit, requireMongo, saveSettings, toObjectId, validateSettings,
 } from './mongo.js';
+import {
+  DuplicateEmailError, countUsers, createUser, deleteUser, deleteUserSessions, findUserById, listUsers,
+  signupDates, updateUser, usersByIds,
+} from './users.js';
 
 export const ANNOUNCEMENT_LEVELS = ['info', 'success', 'warning'];
 export const FEEDBACK_STATUSES = ['open', 'in-progress', 'done'];
@@ -14,7 +18,6 @@ const readInt = (value, fallback, min, max) => {
   const number = Number(value);
   return Number.isInteger(number) && number >= min && number <= max ? number : fallback;
 };
-const likePattern = (text) => `%${text.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
 const readDate = (value) => (typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? new Date(value) : null);
 
 /** Validate an announcement body. Returns { error } or { announcement }. */
@@ -40,7 +43,7 @@ function weekStart(date) {
 const dateKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 /** Admin API. Member data lives in SQLite; audit log, announcements, feedback, events, and settings in MongoDB. */
-export function adminRouter({ requireAdmin, setPassword, isAdminEmail }) {
+export function adminRouter({ requireAdmin, setPassword, hashPassword, isAdminEmail }) {
   const router = express.Router();
   router.use(requireAdmin);
 
@@ -48,12 +51,15 @@ export function adminRouter({ requireAdmin, setPassword, isAdminEmail }) {
   const audit = (request, action, target, details) => recordAudit(request.user, action, target, details)
     .catch((error) => console.error('Could not write audit log:', error.message));
 
-  const findUser = (request, response) => {
+  const findUser = async (request, response) => {
     const id = Number(request.params.id);
-    const user = Number.isInteger(id) ? database.prepare('SELECT * FROM users WHERE id = ?').get(id) : null;
+    const user = Number.isInteger(id) ? await findUserById(id) : null;
     if (!user) response.status(404).json({ error: 'Member not found.' });
     return user;
   };
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const validName = (name) => isText(name, 2, 100);
+  const validEmail = (email) => typeof email === 'string' && email.trim().length <= 254 && emailPattern.test(email.trim());
   const memberRow = (user) => ({
     id: user.id,
     name: user.name,
@@ -85,26 +91,37 @@ export function adminRouter({ requireAdmin, setPassword, isAdminEmail }) {
   // -------------------------------------------------------------------------
   // Members (SQLite)
   // -------------------------------------------------------------------------
-  router.get('/users', (request, response) => {
+  router.get('/users', async (request, response) => {
     const q = typeof request.query.q === 'string' ? request.query.q.trim().slice(0, 100) : '';
     const limit = readInt(request.query.limit, 25, 1, 100);
     const offset = readInt(request.query.offset, 0, 0, 1_000_000);
-    const where = q ? "WHERE u.name LIKE @like ESCAPE '\\' OR u.email LIKE @like ESCAPE '\\'" : '';
-    const params = { like: likePattern(q), limit, offset };
-    const rows = database.prepare(`
-      SELECT u.*,
-        (SELECT COUNT(*) FROM workout_sessions w WHERE w.user_id = u.id) AS workouts,
-        (SELECT MAX(date) FROM workout_sessions w WHERE w.user_id = u.id) AS last_workout
-      FROM users u ${where}
-      ORDER BY u.created_at DESC, u.id DESC
-      LIMIT @limit OFFSET @offset
-    `).all(params);
-    const { total } = database.prepare(`SELECT COUNT(*) AS total FROM users u ${where}`).get(params);
-    response.json({ total, items: rows.map(memberRow) });
+    const { total, items } = await listUsers({ q, limit, offset });
+    response.json({ total, items: items.map(memberRow) });
   });
 
-  router.get('/users/:id', (request, response) => {
-    const user = findUser(request, response);
+  // Create a member. Without a password, a one-time temporary password is generated and returned.
+  router.post('/users', async (request, response) => {
+    const { name, email, password, isAdmin = false } = request.body ?? {};
+    if (!validName(name)) return response.status(400).json({ error: 'Name must be between 2 and 100 characters.' });
+    if (!validEmail(email)) return response.status(400).json({ error: 'Enter a valid email address.' });
+    if (password !== undefined && password !== '' && (typeof password !== 'string' || password.length < 8 || password.length > 128)) {
+      return response.status(400).json({ error: 'Password must be between 8 and 128 characters, or leave it empty to generate one.' });
+    }
+    if (typeof isAdmin !== 'boolean') return response.status(400).json({ error: 'isAdmin must be true or false.' });
+    const temporaryPassword = password ? null : randomBytes(9).toString('base64url');
+    const salt = randomBytes(16).toString('hex');
+    try {
+      const user = await createUser({ name: name.trim(), email: email.trim(), passwordSalt: salt, passwordHash: hashPassword(password || temporaryPassword, salt), isAdmin });
+      audit(request, 'user.create', { userId: user.id, email: user.email }, { isAdmin });
+      return response.status(201).json({ member: memberRow({ ...user, workouts: 0 }), temporaryPassword });
+    } catch (error) {
+      if (error instanceof DuplicateEmailError) return response.status(409).json({ error: error.message });
+      throw error;
+    }
+  });
+
+  router.get('/users/:id', async (request, response) => {
+    const user = await findUser(request, response);
     if (!user) return undefined;
     const count = (sql) => database.prepare(sql).get(user.id).count;
     const profile = database.prepare('SELECT goal, days, experience, split, updated_at AS updatedAt FROM user_fitness_profiles WHERE user_id = ?').get(user.id) || null;
@@ -129,14 +146,19 @@ export function adminRouter({ requireAdmin, setPassword, isAdminEmail }) {
     });
   });
 
-  router.patch('/users/:id', (request, response) => {
-    const user = findUser(request, response);
+  // Update a member: name, email, disabled, isAdmin (any combination).
+  router.patch('/users/:id', async (request, response) => {
+    const user = await findUser(request, response);
     if (!user) return undefined;
-    const { disabled, isAdmin } = request.body ?? {};
-    if ((disabled !== undefined && typeof disabled !== 'boolean') || (isAdmin !== undefined && typeof isAdmin !== 'boolean')
-      || (disabled === undefined && isAdmin === undefined)) {
-      return response.status(400).json({ error: 'Send disabled and/or isAdmin as true or false.' });
+    const { name, email, disabled, isAdmin } = request.body ?? {};
+    if ([name, email, disabled, isAdmin].every((value) => value === undefined)) {
+      return response.status(400).json({ error: 'Send at least one of: name, email, disabled, isAdmin.' });
     }
+    if ((disabled !== undefined && typeof disabled !== 'boolean') || (isAdmin !== undefined && typeof isAdmin !== 'boolean')) {
+      return response.status(400).json({ error: 'disabled and isAdmin must be true or false.' });
+    }
+    if (name !== undefined && !validName(name)) return response.status(400).json({ error: 'Name must be between 2 and 100 characters.' });
+    if (email !== undefined && !validEmail(email)) return response.status(400).json({ error: 'Enter a valid email address.' });
     const self = user.id === request.user.id;
     if (self && (disabled === true || isAdmin === false)) {
       return response.status(400).json({ error: 'You cannot disable your own account or remove your own admin access.' });
@@ -144,46 +166,47 @@ export function adminRouter({ requireAdmin, setPassword, isAdminEmail }) {
     if (isAdmin === false && isAdminEmail(user.email)) {
       return response.status(400).json({ error: 'This admin is set in ADMIN_EMAILS on the server. Remove the address there instead.' });
     }
-    const target = { userId: user.id, email: user.email };
-    if (disabled !== undefined && disabled !== Boolean(user.disabled_at)) {
-      database.transaction(() => {
-        database.prepare('UPDATE users SET disabled_at = ? WHERE id = ?').run(disabled ? new Date().toISOString() : null, user.id);
-        if (disabled) database.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(user.id);
-      })();
+    const fields = {};
+    const changes = [];
+    if (name !== undefined && name.trim() !== user.name) { fields.name = name.trim(); changes.push('name'); }
+    if (email !== undefined && email.trim().toLowerCase() !== user.email) { fields.email = email.trim().toLowerCase(); changes.push('email'); }
+    if (disabled !== undefined && disabled !== Boolean(user.disabled_at)) fields.disabled_at = disabled ? new Date().toISOString() : null;
+    if (isAdmin !== undefined && isAdmin !== Boolean(user.is_admin) && !isAdminEmail(user.email)) fields.is_admin = isAdmin;
+    let updated = user;
+    if (Object.keys(fields).length) {
+      try {
+        updated = await updateUser(user.id, fields);
+      } catch (error) {
+        if (error instanceof DuplicateEmailError) return response.status(409).json({ error: error.message });
+        throw error;
+      }
+    }
+    const target = { userId: user.id, email: updated.email };
+    if (changes.length) audit(request, 'user.update', target, { changed: changes, ...(fields.email ? { previousEmail: user.email } : {}) });
+    if ('disabled_at' in fields) {
+      if (disabled) await deleteUserSessions(user.id);
       audit(request, disabled ? 'user.disable' : 'user.enable', target);
     }
-    if (isAdmin !== undefined && isAdmin !== Boolean(user.is_admin) && !isAdminEmail(user.email)) {
-      database.prepare('UPDATE users SET is_admin = ? WHERE id = ?').run(Number(isAdmin), user.id);
-      audit(request, isAdmin ? 'user.grant_admin' : 'user.revoke_admin', target);
-    }
-    return response.json(memberRow(database.prepare('SELECT * FROM users WHERE id = ?').get(user.id)));
+    if ('is_admin' in fields) audit(request, isAdmin ? 'user.grant_admin' : 'user.revoke_admin', target);
+    return response.json(memberRow(updated));
   });
 
-  router.post('/users/:id/reset-password', (request, response) => {
-    const user = findUser(request, response);
+  router.post('/users/:id/reset-password', async (request, response) => {
+    const user = await findUser(request, response);
     if (!user) return undefined;
     const temporaryPassword = randomBytes(9).toString('base64url');
-    database.transaction(() => {
-      setPassword(user.id, temporaryPassword);
-      database.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(user.id);
-    })();
+    await setPassword(user.id, temporaryPassword);
+    await deleteUserSessions(user.id);
     audit(request, 'user.reset_password', { userId: user.id, email: user.email });
     // Shown to the admin once; never stored or logged in plain text.
     return response.json({ temporaryPassword });
   });
 
   router.delete('/users/:id', async (request, response) => {
-    const user = findUser(request, response);
+    const user = await findUser(request, response);
     if (!user) return undefined;
     if (user.id === request.user.id) return response.status(400).json({ error: 'You cannot delete your own account here.' });
-    database.prepare('DELETE FROM users WHERE id = ?').run(user.id);
-    const db = mongoDb();
-    if (db) {
-      await Promise.all([
-        db.collection('feedback').deleteMany({ userId: user.id }),
-        db.collection('events').deleteMany({ userId: user.id }),
-      ]);
-    }
+    await deleteUser(user.id);
     audit(request, 'user.delete', { userId: user.id, email: user.email }, { name: user.name });
     return response.status(204).end();
   });
@@ -191,15 +214,17 @@ export function adminRouter({ requireAdmin, setPassword, isAdminEmail }) {
   // -------------------------------------------------------------------------
   // Custom exercises made by members (SQLite)
   // -------------------------------------------------------------------------
-  router.get('/exercises', (request, response) => {
-    const q = typeof request.query.q === 'string' ? request.query.q.trim().slice(0, 100) : '';
+  router.get('/exercises', async (request, response) => {
+    const q = typeof request.query.q === 'string' ? request.query.q.trim().slice(0, 100).toLowerCase() : '';
     const rows = database.prepare(`
-      SELECT e.id, e.name, e.category, e.level, e.equipment, e.muscle, e.instruction, u.id AS ownerId, u.name AS ownerName, u.email AS ownerEmail
-      FROM exercises e JOIN users u ON u.id = e.owner_id
-      ${q ? "WHERE e.name LIKE @like ESCAPE '\\' OR u.email LIKE @like ESCAPE '\\'" : ''}
-      ORDER BY e.name COLLATE NOCASE LIMIT 200
-    `).all({ like: likePattern(q) });
-    response.json(rows);
+      SELECT id, name, category, level, equipment, muscle, instruction, owner_id AS ownerId
+      FROM exercises WHERE owner_id IS NOT NULL ORDER BY name COLLATE NOCASE LIMIT 500
+    `).all();
+    const owners = await usersByIds(rows.map((row) => row.ownerId));
+    const items = rows
+      .map((row) => ({ ...row, ownerName: owners.get(row.ownerId)?.name ?? '(deleted)', ownerEmail: owners.get(row.ownerId)?.email ?? '' }))
+      .filter((row) => !q || row.name.toLowerCase().includes(q) || row.ownerEmail.includes(q));
+    response.json(items.slice(0, 200));
   });
 
   router.delete('/exercises/:exerciseId', (request, response) => {
@@ -217,7 +242,7 @@ export function adminRouter({ requireAdmin, setPassword, isAdminEmail }) {
     const now = new Date();
     const firstWeek = weekStart(new Date(now.getTime() - 11 * 7 * DAY_MS));
     const signups = new Map(Array.from({ length: 12 }, (_, index) => [dateKey(new Date(firstWeek.getTime() + index * 7 * DAY_MS)), 0]));
-    for (const { created_at: createdAt } of database.prepare('SELECT created_at FROM users WHERE created_at >= ?').all(dateKey(firstWeek))) {
+    for (const { created_at: createdAt } of await signupDates(dateKey(firstWeek))) {
       const key = dateKey(weekStart(new Date(`${createdAt.replace(' ', 'T')}Z`)));
       if (signups.has(key)) signups.set(key, signups.get(key) + 1);
     }
@@ -252,13 +277,15 @@ export function adminRouter({ requireAdmin, setPassword, isAdminEmail }) {
     }
 
     response.json({
-      totals: database.prepare(`
-        SELECT (SELECT COUNT(*) FROM users) AS members,
-          (SELECT COUNT(*) FROM users WHERE disabled_at IS NOT NULL) AS disabled,
-          (SELECT COUNT(*) FROM workout_sessions) AS workouts,
+      totals: {
+        members: await countUsers(),
+        disabled: await countUsers({ disabled_at: { $ne: null } }),
+        ...database.prepare(`
+        SELECT (SELECT COUNT(*) FROM workout_sessions) AS workouts,
           (SELECT COUNT(*) FROM user_challenges) AS challengesStarted,
           (SELECT COUNT(*) FROM user_challenges WHERE ended_at IS NULL AND date(start_date, '+' || length_days || ' days') >= date('now')) AS challengesActive
       `).get(),
+      },
       activeMembers7: activeMembers(7),
       activeMembers30: activeMembers(30),
       signupsByWeek: [...signups].map(([week, count]) => ({ week, count })),

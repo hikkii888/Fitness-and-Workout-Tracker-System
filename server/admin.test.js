@@ -234,3 +234,30 @@ test('announcement validation', () => {
   assert.match(validateAnnouncement({ title: 'A', message: 'B', level: 'loud' }).error, /Level/);
   assert.match(validateAnnouncement({ title: 'A', message: 'B', startsAt: '2026-12-02', endsAt: '2026-12-01' }).error, /after/);
 });
+
+test('admin creates and edits members stored in MongoDB (full CRUD)', async () => {
+  const created = await admin.fetch('/admin/users', { method: 'POST', body: json({ name: 'Nina New', email: 'Nina@Example.com' }) });
+  assert.equal(created.status, 201);
+  const { member, temporaryPassword } = await created.json();
+  assert.equal(member.email, 'nina@example.com');
+  assert.equal(temporaryPassword.length, 12);
+  assert.equal((await admin.fetch('/admin/users', { method: 'POST', body: json({ name: 'Dup', email: 'nina@example.com' }) })).status, 409);
+  assert.equal((await admin.fetch('/admin/users', { method: 'POST', body: json({ name: 'X', email: 'bad' }) })).status, 400);
+
+  const nina = createClient();
+  const login = await nina.fetch('/auth/login', { method: 'POST', body: json({ email: 'nina@example.com', password: temporaryPassword }) });
+  assert.equal(login.status, 200);
+  assert.equal((await nina.fetch('/workouts', { method: 'POST', body: json({ name: 'First', duration: 20, exercises: [] }) })).status, 201, 'SQLite data links to the MongoDB user id');
+
+  const edited = await admin.fetch(`/admin/users/${member.id}`, { method: 'PATCH', body: json({ name: 'Nina Renamed', email: 'nina.r@example.com' }) });
+  assert.equal(edited.status, 200);
+  assert.deepEqual(await edited.json().then(({ name, email }) => ({ name, email })), { name: 'Nina Renamed', email: 'nina.r@example.com' });
+  assert.equal((await admin.fetch(`/admin/users/${member.id}`, { method: 'PATCH', body: json({ email: 'omar@example.com' }) })).status, 409);
+  const me = await (await nina.fetch('/auth/me')).json();
+  assert.equal(me.user.name, 'Nina Renamed', 'the member sees the change on their next request');
+
+  const audit = (await (await admin.fetch('/admin/audit?limit=100')).json()).map((entry) => entry.action);
+  assert.ok(audit.includes('user.create') && audit.includes('user.update'));
+  assert.equal((await admin.fetch(`/admin/users/${member.id}`, { method: 'DELETE' })).status, 204);
+  assert.equal((await nina.fetch('/workouts')).status, 401, 'deleted member is signed out');
+});
