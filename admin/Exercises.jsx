@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../src/api.js';
 import { ConfirmDialog, EmptyState } from '../src/components/ui.js';
-import Icon from '../src/pages/Icon.js';
+import Icon from '../src/component/Icon.js';
 import { useAdminData } from './adminData.js';
 import { Loadable } from './shared.jsx';
 
@@ -14,7 +14,7 @@ export default function Exercises() {
     const timer = window.setTimeout(() => setSearch(query.trim()), 300);
     return () => window.clearTimeout(timer);
   }, [query]);
-  const state = useAdminData(`/admin/exercises?q=${encodeURIComponent(search)}`);
+  const state = useAdminData(`/admin/custom-exercises?q=${encodeURIComponent(search)}`);
 
   return (
     <section className="card card-pad space-y-4">
@@ -46,7 +46,7 @@ export default function Exercises() {
         confirmLabel="Delete exercise"
         description={`“${deleting?.name}” is removed from ${deleting?.ownerName}’s library, favorites, and plan list. Logged workouts keep their sets.`}
         onClose={() => setDeleting(null)}
-        onConfirm={async () => { await apiRequest(`/admin/exercises/${encodeURIComponent(deleting.id)}`, { method: 'DELETE' }); state.reload(); }}
+        onConfirm={async () => { await apiRequest(`/admin/custom-exercises/${encodeURIComponent(deleting.id)}`, { method: 'DELETE' }); state.reload(); }}
         open={Boolean(deleting)}
         title="Delete this custom exercise?"
       />

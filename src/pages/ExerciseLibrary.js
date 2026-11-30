@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest, exerciseApiRequest, sendJson } from '../api';
+import { useLocation } from 'react-router-dom';
 import { useApp } from '../context';
 import { isExerciseApiCacheFresh, readExerciseApiCache, removeExerciseApiCache, writeExerciseApiCache } from '../exerciseApiCache';
 import { exerciseImageUrl, tutorialSearchUrl } from '../exerciseMedia';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 import { ConfirmDialog, EmptyState, ErrorAlert, Field, LoadingBlock, Modal, PageHeader, Segmented, Spinner } from '../components/ui';
 import { cx } from '../lib/cx';
 import { addExercise } from '../lib/workoutSession';
@@ -486,9 +487,9 @@ function CustomExerciseForm({ exercise, onClose, onSaved }) {
   );
 }
 
-function LocalTab({ exercises, loading, error, reload, actions, favoritesOnly }) {
+function LocalTab({ exercises, loading, error, reload, actions, favoritesOnly, initialQuery = '' }) {
   const { notify } = useApp();
-  const [filters, setFilters] = useState({ q: '', category: '', level: '', equipment: '' });
+  const [filters, setFilters] = useState({ q: initialQuery, category: '', level: '', equipment: '' });
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const equipmentOptions = [...new Set(exercises.map((item) => item.equipment))].sort();
@@ -571,9 +572,9 @@ function LocalTab({ exercises, loading, error, reload, actions, favoritesOnly })
   );
 }
 
-function Library() {
+function Library({ searchedName }) {
   const { notify } = useApp();
-  const [tab, setTab] = useState('discover');
+  const [tab, setTab] = useState(searchedName ? 'mine' : 'discover');
   const [detailId, setDetailId] = useState('');
   const listScroll = useRef(0);
   const [local, setLocal] = useState({ items: [], loading: true, error: '' });
@@ -625,10 +626,16 @@ function Library() {
       />
       {tab === 'discover'
         ? <DiscoverTab actions={actions} onOpen={openDetail} />
-        : <LocalTab actions={actions} error={local.error} exercises={local.items} favoritesOnly={tab === 'favorites'} loading={local.loading} reload={reloadLocal} />}
+        : <LocalTab actions={actions} error={local.error} exercises={local.items} favoritesOnly={tab === 'favorites'} initialQuery={tab === 'mine' ? searchedName : ''} key={`${tab}-${searchedName}`} loading={local.loading} reload={reloadLocal} />}
     </div>
     </>
   );
 }
 
-export default Library;
+/** Global search sends an exercise name here; a new search remounts the library on that exercise. */
+function LibraryRoute() {
+  const searchedName = useLocation().state?.search || '';
+  return <Library key={searchedName} searchedName={searchedName} />;
+}
+
+export default LibraryRoute;

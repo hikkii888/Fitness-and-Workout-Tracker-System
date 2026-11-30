@@ -148,6 +148,133 @@ test('admin overview is restricted to configured email addresses', async () => {
   assert.equal(forbiddenResponse.status, 403);
 });
 
+test('admin dashboard manages shared exercises, assignments, and client progress', async () => {
+  const anonymousExercises = await globalThis.fetch(`${apiUrl}/admin/exercises`);
+  assert.equal(anonymousExercises.status, 401);
+
+  const regularRegistration = await globalThis.fetch(`${apiUrl}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Admin Dashboard Client',
+      email: 'admin-dashboard-client@example.com',
+      password: 'strong-test-password',
+    }),
+  });
+  assert.equal(regularRegistration.status, 201);
+  const regularBody = await regularRegistration.json();
+  const clientId = regularBody.user.id;
+  const clientCookie = regularRegistration.headers.get('set-cookie').split(';')[0];
+
+  const forbiddenExercises = await globalThis.fetch(`${apiUrl}/admin/exercises`, {
+    headers: { Cookie: clientCookie },
+  });
+  assert.equal(forbiddenExercises.status, 403);
+
+  const initialExercises = await fetch(`${apiUrl}/admin/exercises`).then((response) => response.json());
+  assert.equal(initialExercises.length, 15);
+  assert.equal(initialExercises.find((exercise) => exercise.id === 'squat').targetMuscleGroup, 'Legs');
+
+  const exercisePayload = {
+    name: 'Admin Catalog Test Exercise',
+    targetMuscleGroup: 'Back',
+    equipment: 'Dumbbells',
+    difficulty: 'Intermediate',
+    mediaUrl: 'https://example.com/row-demo',
+    formCues: 'Keep your back neutral and pull with control.',
+  };
+  const createdExerciseResponse = await fetch(`${apiUrl}/admin/exercises`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(exercisePayload),
+  });
+  assert.equal(createdExerciseResponse.status, 201);
+  const createdExercise = await createdExerciseResponse.json();
+  assert.equal(createdExercise.targetMuscleGroup, 'Back');
+  assert.equal(createdExercise.mediaUrl, exercisePayload.mediaUrl);
+
+  const invalidMediaResponse = await fetch(`${apiUrl}/admin/exercises`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...exercisePayload, name: 'Invalid Media Exercise', mediaUrl: 'javascript:alert(1)' }),
+  });
+  assert.equal(invalidMediaResponse.status, 400);
+
+  const updatedExerciseResponse = await fetch(`${apiUrl}/admin/exercises/${createdExercise.id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...exercisePayload, targetMuscleGroup: 'Shoulders', difficulty: 'Advanced' }),
+  });
+  assert.equal(updatedExerciseResponse.status, 200);
+  const updatedExercise = await updatedExerciseResponse.json();
+  assert.equal(updatedExercise.targetMuscleGroup, 'Shoulders');
+  assert.equal(updatedExercise.difficulty, 'Advanced');
+
+  const templates = await fetch(`${apiUrl}/admin/plans`).then((response) => response.json());
+  assert.equal(templates.length, 4);
+  assert.ok(templates.every((template) => template.days === '3 days per week'));
+
+  const clients = await fetch(`${apiUrl}/admin/clients`).then((response) => response.json());
+  const client = clients.find((item) => item.id === clientId);
+  assert.ok(client);
+  assert.equal(client.hasPlan, false);
+  assert.equal(client.status, 'Inactive');
+  assert.equal(clients.some((item) => item.email === 'api-test@example.com'), false);
+
+  const assignmentResponse = await fetch(`${apiUrl}/admin/clients/${clientId}/plan`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ templateId: 'strength-foundations' }),
+  });
+  assert.equal(assignmentResponse.status, 200);
+  const assignedClient = await assignmentResponse.json();
+  assert.equal(assignedClient.assignedPlan, 'Strength Foundations');
+  assert.equal(assignedClient.hasPlan, true);
+
+  const clientPlan = await fetch(`${apiUrl}/workout-plan`, {
+    headers: { Cookie: clientCookie },
+  }).then((response) => response.json());
+  assert.equal(clientPlan.templateId, 'strength-foundations');
+  assert.equal(clientPlan.sessions.length, 3);
+  assert.ok(clientPlan.sessions.every((session) => session.exercises.length === 3));
+
+  const monday = new Date();
+  monday.setUTCHours(0, 0, 0, 0);
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  const workoutResponse = await fetch(`${apiUrl}/workouts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: clientCookie },
+    body: JSON.stringify({
+      name: 'Full Body A',
+      date: `${monday.toISOString().slice(0, 10)}T12:00:00.000Z`,
+      duration: 30,
+      exercises: [{ name: 'Bodyweight Squat', sets: [{ completed: true, reps: 10 }] }],
+    }),
+  });
+  assert.equal(workoutResponse.status, 201);
+
+  const progressResponse = await fetch(`${apiUrl}/admin/clients/${clientId}/progress`);
+  assert.equal(progressResponse.status, 200);
+  const progress = await progressResponse.json();
+  assert.equal(progress.client.completedThisWeek, 1);
+  assert.equal(progress.client.scheduledThisWeek, 3);
+  assert.equal(progress.workouts.length, 1);
+
+  const overview = await fetch(`${apiUrl}/admin/overview`).then((response) => response.json());
+  assert.equal(overview.totalWorkoutPlans, 4);
+  assert.equal(overview.totalExercises, 16);
+  assert.equal(overview.assignedClients, 1);
+  assert.equal(overview.activeClients, 1);
+  assert.equal(overview.weeklyCompletionRate, 33);
+
+  const deletedExerciseResponse = await fetch(`${apiUrl}/admin/exercises/${createdExercise.id}`, {
+    method: 'DELETE',
+  });
+  assert.equal(deletedExerciseResponse.status, 204);
+  const deletedExerciseLookup = await fetch(`${apiUrl}/admin/exercises/${createdExercise.id}`);
+  assert.equal(deletedExerciseLookup.status, 404);
+});
+
 test('exercise, plan, workout, and progress API workflows persist correctly', async (context) => {
   await context.test('assigns existing single-user favorites and plan items to the first account', async () => {
     const [squat] = (await fetch(`${apiUrl}/exercises?search=Bodyweight%20Squat`).then((response) => response.json()));
@@ -538,4 +665,150 @@ test('accounts persist profile details and keep workout data private', async () 
   });
   assert.equal(secondLogout.status, 204);
   assert.match(secondLogout.headers.get('set-cookie'), /Max-Age=0/);
+});
+
+test('search filters fitness data and notification preferences and achievements are user-scoped', async () => {
+  const anonymousSearch = await globalThis.fetch(`${apiUrl}/search?q=chest`);
+  assert.equal(anonymousSearch.status, 401);
+  const anonymousNotifications = await globalThis.fetch(`${apiUrl}/notifications`);
+  assert.equal(anonymousNotifications.status, 401);
+
+  const initialNotifications = await fetch(`${apiUrl}/notifications?timeZone=Asia%2FManila`);
+  assert.equal(initialNotifications.status, 200);
+  const initialNotificationData = await initialNotifications.json();
+  assert.equal(initialNotificationData.preferences.timeZone, 'Asia/Manila');
+  assert.equal(initialNotificationData.preferences.hydrationEnabled, false);
+
+  const savedPreferences = await fetch(`${apiUrl}/notifications/preferences`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      missedWorkoutTime: '18:30',
+      streakReminderTime: '21:15',
+      hydrationEnabled: true,
+      hydrationIntervalHours: 3,
+      timeZone: 'Asia/Manila',
+    }),
+  });
+  assert.equal(savedPreferences.status, 200);
+  assert.equal((await savedPreferences.json()).hydrationIntervalHours, 3);
+
+  const invalidPreferences = await fetch(`${apiUrl}/notifications/preferences`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      missedWorkoutTime: '25:61',
+      streakReminderTime: '21:15',
+      hydrationEnabled: true,
+      hydrationIntervalHours: 3,
+      timeZone: 'Asia/Manila',
+    }),
+  });
+  assert.equal(invalidPreferences.status, 400);
+
+  const muscleSearch = await fetch(`${apiUrl}/search?q=chest`);
+  const muscleResults = await muscleSearch.json();
+  assert.ok(muscleResults.exercises.some((exercise) => exercise.name === 'Incline Push-up'));
+  const popularResults = await fetch(`${apiUrl}/search`).then((response) => response.json());
+  assert.equal(popularResults.popularExercises.length, 6);
+
+  const privateExercise = await fetch(`${apiUrl}/exercises`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: 'api-search-private-exercise',
+      name: 'Private Search Exercise',
+      category: 'Lower body',
+      level: 'Beginner',
+      sets: 3,
+      reps: '10 reps',
+      instruction: 'Move with control.',
+    }),
+  });
+  assert.equal(privateExercise.status, 201);
+  const privateSearch = await fetch(`${apiUrl}/search?q=private%20search`).then((response) => response.json());
+  assert.ok(privateSearch.exercises.some((exercise) => exercise.name === 'Private Search Exercise'));
+
+  const savedWorkout = await fetch(`${apiUrl}/workouts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Search Fixture Workout', duration: 25, exercises: [] }),
+  });
+  assert.equal(savedWorkout.status, 201);
+  const workoutSearch = await fetch(`${apiUrl}/search?q=search%20fixture`).then((response) => response.json());
+  assert.ok(workoutSearch.workouts.some((workout) => workout.name === 'Search Fixture Workout'));
+
+  const privateAccount = await globalThis.fetch(`${apiUrl}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Search Privacy User',
+      email: 'search-privacy@example.com',
+      password: 'strong-test-password',
+    }),
+  });
+  const privateCookie = privateAccount.headers.get('set-cookie').split(';')[0];
+  const privateUserSearch = await globalThis.fetch(`${apiUrl}/search?q=private%20search`, {
+    headers: { Cookie: privateCookie },
+  }).then((response) => response.json());
+  assert.equal(privateUserSearch.exercises.some((exercise) => exercise.name === 'Private Search Exercise'), false);
+  const privateUserNotifications = await globalThis.fetch(`${apiUrl}/notifications`, {
+    headers: { Cookie: privateCookie },
+  }).then((response) => response.json());
+  assert.equal(privateUserNotifications.unreadCount, 0);
+
+  const achievementAccount = await globalThis.fetch(`${apiUrl}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Weekly Goal User',
+      email: 'weekly-goal@example.com',
+      password: 'strong-test-password',
+    }),
+  });
+  const achievementCookie = achievementAccount.headers.get('set-cookie').split(';')[0];
+  const goalProfile = await globalThis.fetch(`${apiUrl}/fitness-goal`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: achievementCookie },
+    body: JSON.stringify({ goal: 'Build Strength', days: '2 days per week', experience: 'Beginner' }),
+  });
+  assert.equal(goalProfile.status, 200);
+
+  const currentDate = new Date();
+  const weekStart = new Date(Date.UTC(
+    currentDate.getUTCFullYear(),
+    currentDate.getUTCMonth(),
+    currentDate.getUTCDate() - ((currentDate.getUTCDay() + 6) % 7),
+  ));
+  for (let offset = 0; offset < 2; offset += 1) {
+    const workoutDate = new Date(weekStart);
+    workoutDate.setUTCDate(weekStart.getUTCDate() + offset);
+    const workoutResponse = await globalThis.fetch(`${apiUrl}/workouts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: achievementCookie },
+      body: JSON.stringify({
+        name: `Goal Workout ${offset + 1}`,
+        date: workoutDate.toISOString().slice(0, 10),
+        duration: 20,
+        exercises: [],
+      }),
+    });
+    assert.equal(workoutResponse.status, 201);
+  }
+  const achievementNotifications = await globalThis.fetch(`${apiUrl}/notifications`, {
+    headers: { Cookie: achievementCookie },
+  }).then((response) => response.json());
+  assert.equal(achievementNotifications.unreadCount, 1);
+  assert.equal(achievementNotifications.notifications[0].type, 'achievement');
+
+  const markedRead = await globalThis.fetch(
+    `${apiUrl}/notifications/${achievementNotifications.notifications[0].id}/read`,
+    { method: 'PATCH', headers: { Cookie: achievementCookie } },
+  );
+  assert.equal(markedRead.status, 204);
+  const readAll = await globalThis.fetch(`${apiUrl}/notifications/read-all`, {
+    method: 'POST',
+    headers: { Cookie: achievementCookie },
+  });
+  assert.equal(readAll.status, 204);
 });

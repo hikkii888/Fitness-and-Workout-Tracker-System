@@ -32,7 +32,7 @@ function useRouterNavigation() {
   const location = useLocation();
   const routerNavigate = useNavigate();
   useEffect(() => { window.scrollTo({ top: 0 }); }, [location.pathname]);
-  const navigate = useCallback((next) => routerNavigate(next), [routerNavigate]);
+  const navigate = useCallback((next, options) => routerNavigate(next, options), [routerNavigate]);
   return [location.pathname, navigate];
 }
 

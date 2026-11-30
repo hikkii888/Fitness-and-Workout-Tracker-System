@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { sendJson } from '../api';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 import { ErrorAlert, Field, Spinner } from '../components/ui';
 
 function AuthScreen({ mode: routeMode = 'login', onAuthenticated, onModeChange }) {

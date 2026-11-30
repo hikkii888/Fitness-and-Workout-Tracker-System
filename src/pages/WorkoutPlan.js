@@ -5,7 +5,7 @@ import { apiRequest } from '../api';
 import { useApp } from '../context';
 import { fetchWorkoutExerciseCandidates } from '../exerciseApiService';
 import { tutorialSearchUrl } from '../exerciseMedia';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 import { EmptyState, ErrorAlert, PageHeader, Spinner } from '../components/ui';
 import { cx } from '../lib/cx';
 import { formatDate, formatMinutes, pluralize } from '../lib/format';

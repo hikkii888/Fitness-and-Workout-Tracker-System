@@ -4,22 +4,35 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  assignAdminWorkoutPlan,
   database,
   claimLegacyData,
   getExercise,
+  getAdminClientProgress,
+  getAdminExercise,
+  getAdminOverview,
   getProgressBalance,
   getProgressStats,
+  listAdminClients,
+  listAdminExercises,
+  listAdminWorkoutPlanTemplates,
   listExercises,
   listWorkouts,
+  searchFitnessData,
 } from './database.js';
 import { adminRouter } from './admin.js';
 import {
-  DuplicateEmailError, checkDatabaseLink, countUsers, createSession, createUser, createUserIndexes, deleteSession,
-  deleteUser, deleteUserSessions, findSession, findUserByEmail, findUserById, migrateUsersToMongo, updateUser,
+  DuplicateEmailError, checkDatabaseLink, createSession, createUser, createUserIndexes, deleteSession,
+  deleteUser, deleteUserSessions, findSession, findUserByEmail, findUserById, listUserSummaries, migrateUsersToMongo, updateUser,
 } from './users.js';
 import {
   connectMongo, countApiUsage, getSettings, mongoDb, mongoStatus, requireMongo, trackEvent,
 } from './mongo.js';
+import {
+  createWeeklyGoalNotification,
+  isValidTimeZone,
+  runScheduledNotificationChecks,
+} from './notificationService.js';
 
 const app = express();
 const port = Number(process.env.PORT) || 3001;
@@ -43,6 +56,9 @@ app.use((_request, response, next) => {
   response.setHeader('Referrer-Policy', 'same-origin');
   next();
 });
+const adminExerciseMuscleGroups = new Set(['Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio']);
+const adminExerciseEquipment = new Set(['Bodyweight', 'Dumbbells', 'Barbell', 'Machine']);
+const adminExerciseLevels = new Set(['Beginner', 'Intermediate', 'Advanced']);
 app.use(express.json({ limit: '800kb' }));
 
 // CSRF guard: browsers can only send cross-site requests with "simple" form content types
@@ -147,17 +163,26 @@ function recordFailedAttempt(key) {
   else entry.count += 1;
 }
 
-function isAdminEmail(email) {
-  const adminEmails = (process.env.ADMIN_EMAILS || '')
+function configuredAdminEmails() {
+  return (process.env.ADMIN_EMAILS || '')
     .split(',')
     .map((adminEmail) => adminEmail.trim().toLowerCase())
     .filter(Boolean);
-  return adminEmails.includes(email.toLowerCase());
+}
+
+function isAdminEmail(email) {
+  return configuredAdminEmails().includes(email.toLowerCase());
 }
 
 /** Admins come from ADMIN_EMAILS (cannot be revoked in the app) or are granted in the admin portal. */
 function isAdminUser(user) {
   return isAdminEmail(user.email) || Boolean(user.is_admin);
+}
+
+/** Names and emails for the admin client views: id -> { name, email, isAdmin } (accounts live in MongoDB). */
+async function adminClientPeople() {
+  const people = await listUserSummaries();
+  return new Map(people.map((user) => [user.id, { name: user.name, email: user.email, isAdmin: isAdminUser(user) }]));
 }
 
 function publicUser(user) {
@@ -241,12 +266,55 @@ async function requireAuth(request, response, next) {
 }
 
 function requireAdmin(request, response, next) {
-  return requireAuth(request, response, () => {
+  const checkAdmin = () => {
     if (!isAdminUser(request.user)) {
       return response.status(403).json({ error: 'Admin access is required.' });
     }
     return next();
-  });
+  };
+  if (request.user) return checkAdmin();
+  return requireAuth(request, response, checkAdmin);
+}
+
+function normalizeAdminExercise(body) {
+  const {
+    name,
+    targetMuscleGroup,
+    equipment,
+    difficulty,
+    mediaUrl = '',
+    formCues,
+  } = body ?? {};
+  if (!isNonEmptyString(name)
+    || !adminExerciseMuscleGroups.has(targetMuscleGroup)
+    || !adminExerciseEquipment.has(equipment)
+    || !adminExerciseLevels.has(difficulty)
+    || !isNonEmptyString(formCues, 1000)
+    || typeof mediaUrl !== 'string'
+    || mediaUrl.trim().length > 2000) {
+    return null;
+  }
+  const trimmedMediaUrl = mediaUrl.trim();
+  if (trimmedMediaUrl) {
+    try {
+      const parsedUrl = new URL(trimmedMediaUrl);
+      if (!['http:', 'https:'].includes(parsedUrl.protocol)) return null;
+    } catch {
+      return null;
+    }
+  }
+  const category = ['Chest', 'Back', 'Shoulders', 'Arms'].includes(targetMuscleGroup)
+    ? 'Upper body'
+    : targetMuscleGroup === 'Legs' ? 'Lower body' : targetMuscleGroup;
+  return {
+    name: name.trim(),
+    targetMuscleGroup,
+    equipment,
+    difficulty,
+    mediaUrl: trimmedMediaUrl,
+    formCues: formCues.trim(),
+    category,
+  };
 }
 
 function isValidPlanExercise(exercise, roles) {
@@ -401,13 +469,7 @@ app.get('/api/settings', (_request, response) => {
 });
 
 app.get('/api/admin/overview', requireAdmin, async (_request, response) => {
-  const totals = database.prepare(`
-    SELECT
-      (SELECT COUNT(*) FROM workout_sessions) AS workouts,
-      (SELECT COUNT(*) FROM exercises) AS exercises,
-      (SELECT COUNT(*) FROM workout_sessions WHERE date >= date('now', '-6 days')) AS workoutsLast7Days
-  `).get();
-  response.json({ users: await countUsers(), ...totals });
+  response.json(getAdminOverview(await adminClientPeople()));
 });
 
 app.use('/api/admin', adminRouter({ requireAdmin, setPassword, hashPassword, isAdminEmail }));
@@ -740,6 +802,231 @@ app.delete('/api/body-measurements/:date', (request, response) => {
 // ---------------------------------------------------------------------------
 // Fitness goal and generated plan
 // ---------------------------------------------------------------------------
+function getNotificationPreferences(userId, requestedTimeZone) {
+  const serverTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const timeZone = isValidTimeZone(requestedTimeZone) ? requestedTimeZone : serverTimeZone;
+  database.prepare(`
+    INSERT INTO notification_preferences (user_id, time_zone)
+    VALUES (?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET
+      time_zone = excluded.time_zone,
+      updated_at = CURRENT_TIMESTAMP
+  `).run(userId, timeZone);
+  const preferences = database.prepare(`
+    SELECT missed_workout_time, streak_reminder_time, hydration_enabled,
+      hydration_interval_hours, time_zone
+    FROM notification_preferences
+    WHERE user_id = ?
+  `).get(userId);
+  return {
+    missedWorkoutTime: preferences.missed_workout_time,
+    streakReminderTime: preferences.streak_reminder_time,
+    hydrationEnabled: Boolean(preferences.hydration_enabled),
+    hydrationIntervalHours: preferences.hydration_interval_hours,
+    timeZone: preferences.time_zone,
+  };
+}
+
+app.get('/api/search', (request, response) => {
+  const searchTerm = typeof request.query.q === 'string' ? request.query.q.trim().slice(0, 100) : '';
+  return response.json(searchFitnessData(request.user.id, searchTerm));
+});
+
+app.get('/api/notifications', (request, response) => {
+  const preferences = getNotificationPreferences(request.user.id, request.query.timeZone);
+  const notifications = database.prepare(`
+    SELECT id, type, title, message, read_at AS readAt, created_at AS createdAt
+    FROM notifications
+    WHERE user_id = ?
+    ORDER BY created_at DESC, id DESC
+    LIMIT 50
+  `).all(request.user.id);
+  const unreadCount = database.prepare(`
+    SELECT COUNT(*) AS count FROM notifications WHERE user_id = ? AND read_at IS NULL
+  `).get(request.user.id).count;
+  return response.json({ notifications, unreadCount, preferences });
+});
+
+app.put('/api/notifications/preferences', (request, response) => {
+  const {
+    missedWorkoutTime,
+    streakReminderTime,
+    hydrationEnabled,
+    hydrationIntervalHours,
+    timeZone,
+  } = request.body ?? {};
+  const validTime = (time) => typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  if (!validTime(missedWorkoutTime)
+    || !validTime(streakReminderTime)
+    || typeof hydrationEnabled !== 'boolean'
+    || ![1, 2, 3, 4, 6].includes(hydrationIntervalHours)
+    || !isValidTimeZone(timeZone)) {
+    return response.status(400).json({ error: 'Provide valid reminder times, a hydration interval, and a time zone.' });
+  }
+  database.prepare(`
+    INSERT INTO notification_preferences (
+      user_id, missed_workout_time, streak_reminder_time,
+      hydration_enabled, hydration_interval_hours, time_zone, updated_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(user_id) DO UPDATE SET
+      missed_workout_time = excluded.missed_workout_time,
+      streak_reminder_time = excluded.streak_reminder_time,
+      hydration_enabled = excluded.hydration_enabled,
+      hydration_interval_hours = excluded.hydration_interval_hours,
+      time_zone = excluded.time_zone,
+      updated_at = CURRENT_TIMESTAMP
+  `).run(
+    request.user.id,
+    missedWorkoutTime,
+    streakReminderTime,
+    Number(hydrationEnabled),
+    hydrationIntervalHours,
+    timeZone,
+  );
+  return response.json(getNotificationPreferences(request.user.id, timeZone));
+});
+
+app.post('/api/notifications/read-all', (request, response) => {
+  database.prepare(`
+    UPDATE notifications SET read_at = CURRENT_TIMESTAMP
+    WHERE user_id = ? AND read_at IS NULL
+  `).run(request.user.id);
+  return response.status(204).end();
+});
+
+app.patch('/api/notifications/:id/read', (request, response) => {
+  const id = Number(request.params.id);
+  if (!Number.isInteger(id) || id < 1) {
+    return response.status(400).json({ error: 'Notification id must be a positive integer.' });
+  }
+  const result = database.prepare(`
+    UPDATE notifications SET read_at = CURRENT_TIMESTAMP
+    WHERE id = ? AND user_id = ? AND read_at IS NULL
+  `).run(id, request.user.id);
+  if (!result.changes && !database.prepare(
+    'SELECT id FROM notifications WHERE id = ? AND user_id = ?',
+  ).get(id, request.user.id)) {
+    return notFound(response, 'Notification not found.');
+  }
+  return response.status(204).end();
+});
+
+app.get('/api/admin/exercises', requireAdmin, (_request, response) => {
+  response.json(listAdminExercises());
+});
+
+app.post('/api/admin/exercises', requireAdmin, (request, response) => {
+  const exercise = normalizeAdminExercise(request.body);
+  if (!exercise) {
+    return response.status(400).json({
+      error: 'Provide a valid exercise name, target muscle group, equipment, difficulty, media URL, and form cues.',
+    });
+  }
+  const slug = exercise.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+  const exerciseId = `admin-${slug || 'exercise'}-${randomBytes(4).toString('hex')}`;
+  try {
+    database.prepare(`
+      INSERT INTO exercises (
+        id, name, category, level, sets, reps, instruction, equipment,
+        target_muscle_group, media_url, owner_id
+      )
+      VALUES (?, ?, ?, ?, 3, '10 reps', ?, ?, ?, ?, NULL)
+    `).run(
+      exerciseId,
+      exercise.name,
+      exercise.category,
+      exercise.difficulty,
+      exercise.formCues,
+      exercise.equipment,
+      exercise.targetMuscleGroup,
+      exercise.mediaUrl,
+    );
+    return response.status(201).json(getAdminExercise(exerciseId));
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return response.status(409).json({ error: 'An exercise with that name already exists.' });
+    }
+    throw error;
+  }
+});
+
+app.put('/api/admin/exercises/:exerciseId', requireAdmin, (request, response) => {
+  const exercise = normalizeAdminExercise(request.body);
+  if (!exercise) {
+    return response.status(400).json({
+      error: 'Provide a valid exercise name, target muscle group, equipment, difficulty, media URL, and form cues.',
+    });
+  }
+  try {
+    const result = database.prepare(`
+      UPDATE exercises
+      SET name = ?, category = ?, level = ?, instruction = ?, equipment = ?,
+        target_muscle_group = ?, media_url = ?
+      WHERE id = ? AND owner_id IS NULL
+    `).run(
+      exercise.name,
+      exercise.category,
+      exercise.difficulty,
+      exercise.formCues,
+      exercise.equipment,
+      exercise.targetMuscleGroup,
+      exercise.mediaUrl,
+      request.params.exerciseId,
+    );
+    if (!result.changes) return notFound(response, 'Exercise not found.');
+    return response.json(getAdminExercise(request.params.exerciseId));
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return response.status(409).json({ error: 'An exercise with that name already exists.' });
+    }
+    throw error;
+  }
+});
+
+app.delete('/api/admin/exercises/:exerciseId', requireAdmin, (request, response) => {
+  const result = database.prepare('DELETE FROM exercises WHERE id = ? AND owner_id IS NULL')
+    .run(request.params.exerciseId);
+  if (!result.changes) return notFound(response, 'Exercise not found.');
+  return response.status(204).end();
+});
+
+app.get('/api/admin/plans', requireAdmin, (_request, response) => {
+  response.json(listAdminWorkoutPlanTemplates());
+});
+
+app.get('/api/admin/clients', requireAdmin, async (_request, response) => {
+  response.json(listAdminClients(await adminClientPeople()));
+});
+
+app.get('/api/admin/clients/:id/progress', requireAdmin, async (request, response) => {
+  const userId = Number(request.params.id);
+  if (!Number.isInteger(userId) || userId < 1) {
+    return response.status(400).json({ error: 'Client id must be a positive integer.' });
+  }
+  const progress = getAdminClientProgress(userId, await adminClientPeople());
+  if (!progress) return notFound(response, 'Client not found.');
+  return response.json(progress);
+});
+
+app.put('/api/admin/clients/:id/plan', requireAdmin, async (request, response) => {
+  const userId = Number(request.params.id);
+  const { templateId } = request.body ?? {};
+  if (!Number.isInteger(userId) || userId < 1 || !isNonEmptyString(templateId, 100)) {
+    return response.status(400).json({ error: 'Provide a valid client id and workout plan template.' });
+  }
+  const client = await findUserById(userId);
+  if (!client || isAdminUser(client)) return notFound(response, 'Client not found.');
+
+  const result = assignAdminWorkoutPlan(userId, templateId.trim(), request.user.id);
+  if (result.error === 'Workout plan template not found.') {
+    return notFound(response, result.error);
+  }
+  if (result.error) return notFound(response, result.error);
+  const updatedClient = listAdminClients(await adminClientPeople()).find((item) => item.id === userId);
+  return response.json(updatedClient);
+});
+
 app.get('/api/fitness-goal', (request, response) => {
   const profile = database.prepare(`
     SELECT goal, days, experience, split FROM user_fitness_profiles WHERE user_id = ?
@@ -1057,13 +1344,15 @@ app.post('/api/workouts', (request, response) => {
   }
   const { error, exercises: normalizedExercises } = normalizeWorkoutExercises(exercises);
   if (error) return badRequest(response, error);
+  const savedDate = date ? new Date(date).toISOString() : new Date().toISOString();
   const sessionId = database.transaction(() => {
     const result = database.prepare(`
       INSERT INTO workout_sessions (user_id, name, date, duration, status, difficulty, felt_pain, notes)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(request.user.id, name.trim(), date ? new Date(date).toISOString() : new Date().toISOString(), duration,
+    `).run(request.user.id, name.trim(), savedDate, duration,
       status, difficulty, Number(feltPain), notes?.trim() || null);
     insertWorkoutExercises(result.lastInsertRowid, normalizedExercises);
+    createWeeklyGoalNotification(database, request.user.id, savedDate);
     return Number(result.lastInsertRowid);
   })();
   trackEvent('workout_saved', request.user.id, { exercises: normalizedExercises.length });
@@ -1315,6 +1604,18 @@ app.use((error, _request, response, _next) => {
   console.error(error);
   return response.status(500).json({ error: 'An unexpected server error occurred.' });
 });
+
+function checkScheduledNotifications() {
+  try {
+    runScheduledNotificationChecks(database);
+  } catch (error) {
+    console.error('Scheduled notification check failed:', error);
+  }
+}
+
+checkScheduledNotifications();
+const notificationInterval = setInterval(checkScheduledNotifications, 60 * 1000);
+notificationInterval.unref();
 
 // Remove expired sessions periodically.
 const removeExpiredSessions = () => {

@@ -7,7 +7,7 @@ function transformJsxInJavaScript() {
     enforce: 'pre',
     async transform(code, id) {
       const filePath = id.split('?')[0]
-      if (!filePath.endsWith('.js') || !/[/\\]src[/\\]/.test(filePath)) return null
+      if (!filePath.endsWith('.js') || !/[/\\](src|admin)[/\\]/.test(filePath)) return null
 
       const result = await transformWithOxc(code, filePath, {
         lang: 'jsx',

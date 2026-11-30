@@ -7,7 +7,7 @@ import { localDateKey } from '../lib/format';
 import { buildIcs } from '../lib/ics';
 import { isGeneratedPlanShown } from '../lib/preferences';
 import { normalizeFitnessProfile, planMatchesProfile } from '../workoutPlan';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 
 const REMINDER_OPTIONS = [0, 5, 10, 15, 30, 60];
 

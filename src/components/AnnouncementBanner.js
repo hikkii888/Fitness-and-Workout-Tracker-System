@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../api';
 import { cx } from '../lib/cx';
-import Icon from '../pages/Icon';
+import Icon from '../component/Icon';
 
 const DISMISSED_KEY = 'form.dismissedAnnouncements';
 const TONES = {

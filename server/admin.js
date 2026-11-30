@@ -214,7 +214,7 @@ export function adminRouter({ requireAdmin, setPassword, hashPassword, isAdminEm
   // -------------------------------------------------------------------------
   // Custom exercises made by members (SQLite)
   // -------------------------------------------------------------------------
-  router.get('/exercises', async (request, response) => {
+  router.get('/custom-exercises', async (request, response) => {
     const q = typeof request.query.q === 'string' ? request.query.q.trim().slice(0, 100).toLowerCase() : '';
     const rows = database.prepare(`
       SELECT id, name, category, level, equipment, muscle, instruction, owner_id AS ownerId
@@ -227,7 +227,7 @@ export function adminRouter({ requireAdmin, setPassword, hashPassword, isAdminEm
     response.json(items.slice(0, 200));
   });
 
-  router.delete('/exercises/:exerciseId', (request, response) => {
+  router.delete('/custom-exercises/:exerciseId', (request, response) => {
     const exercise = database.prepare('SELECT id, name, owner_id FROM exercises WHERE id = ? AND owner_id IS NOT NULL').get(request.params.exerciseId);
     if (!exercise) return response.status(404).json({ error: 'Custom exercise not found.' });
     database.prepare('DELETE FROM exercises WHERE id = ?').run(exercise.id);

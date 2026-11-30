@@ -4,7 +4,7 @@ import { useApp } from '../context';
 import { EmptyState, ErrorAlert, Field, LoadingBlock, PageHeader, Spinner } from '../components/ui';
 import { cx } from '../lib/cx';
 import { formatDate } from '../lib/format';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 
 const CATEGORIES = [['bug', 'Something is broken'], ['idea', 'Idea or request'], ['other', 'Something else']];
 const STATUS = { open: ['Received', 'bg-warning/15 text-warning'], 'in-progress': ['In progress', 'bg-info/12 text-info'], done: ['Done', 'bg-success/15 text-success'] };

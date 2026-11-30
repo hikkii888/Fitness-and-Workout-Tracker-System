@@ -7,7 +7,7 @@ import { challengeProgress } from '../lib/challenge';
 import { cx } from '../lib/cx';
 import { formatDate, localDateKey, pluralize } from '../lib/format';
 import { normalizeFitnessProfile } from '../workoutPlan';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 
 const LENGTH_OPTIONS = [14, 21, 30, 60, 90];
 

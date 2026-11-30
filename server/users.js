@@ -209,6 +209,8 @@ export async function listUsers({ q = '', limit = 25, offset = 0 } = {}) {
   return { total, items: items.map((user) => ({ ...user, workouts: byId.get(user.id)?.workouts ?? 0, last_workout: byId.get(user.id)?.last_workout ?? null })) };
 }
 
+export const listUserSummaries = () => users().find({}, { projection: { _id: 0, id: 1, name: 1, email: 1, is_admin: 1 } }).toArray();
+
 export async function usersByIds(ids) {
   const list = await users().find({ id: { $in: [...new Set(ids)] } }, { projection: { _id: 0, id: 1, name: 1, email: 1 } }).toArray();
   return new Map(list.map((user) => [user.id, user]));

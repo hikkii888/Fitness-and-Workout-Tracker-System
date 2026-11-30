@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../context';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 import { ErrorAlert, PageHeader, Spinner } from '../components/ui';
 import { cx } from '../lib/cx';
 import { EXPERIENCE_LEVELS, FITNESS_GOALS, SPLIT_GOALS, TRAINING_SPLITS, normalizeFitnessProfile } from '../workoutPlan';

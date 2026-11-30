@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { apiRequest, sendJson } from '../api';
 import { useApp } from '../context';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 import { LineChart } from '../components/charts';
 import { Avatar, ErrorAlert, Field, Modal, PageHeader, Segmented, Spinner } from '../components/ui';
 import { formatDate, formatWeight, kgToUnit, localDateKey, roundWeight, unitToKg } from '../lib/format';

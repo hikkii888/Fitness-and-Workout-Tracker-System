@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { cx } from '../src/lib/cx.js';
-import Icon from '../src/pages/Icon.js';
+import Icon from '../src/component/Icon.js';
 import Announcements from './Announcements.jsx';
 import AuditLog from './AuditLog.jsx';
+import Catalog from './Catalog.jsx';
+import Clients from './Clients.jsx';
 import Exercises from './Exercises.jsx';
 import Feedback from './Feedback.jsx';
 import Members from './Members.jsx';
@@ -12,9 +14,11 @@ import System from './System.jsx';
 const TABS = [
   { id: 'overview', label: 'Overview', icon: 'chart' },
   { id: 'members', label: 'Members', icon: 'user' },
+  { id: 'clients', label: 'Clients & plans', icon: 'target' },
+  { id: 'catalog', label: 'Catalog', icon: 'library' },
   { id: 'feedback', label: 'Feedback', icon: 'message' },
   { id: 'announcements', label: 'Announcements', icon: 'bell' },
-  { id: 'exercises', label: 'Exercises', icon: 'dumbbell' },
+  { id: 'exercises', label: 'Member exercises', icon: 'dumbbell' },
   { id: 'audit', label: 'Audit log', icon: 'history' },
   { id: 'system', label: 'System', icon: 'settings' },
 ];
@@ -51,6 +55,8 @@ export default function AdminPortal({ currentUser }) {
       </nav>
       {tab === 'overview' && <Overview />}
       {tab === 'members' && <Members currentUserId={currentUser.id} />}
+      {tab === 'clients' && <Clients />}
+      {tab === 'catalog' && <Catalog />}
       {tab === 'feedback' && <Feedback />}
       {tab === 'announcements' && <Announcements />}
       {tab === 'exercises' && <Exercises />}

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../context';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 import { BarChart, Ring } from '../components/charts';
 import { Avatar, ErrorAlert, LoadingBlock, ProgressBar, SectionTitle, StatCard } from '../components/ui';
 import { formatDate, formatMinutes, formatVolume, greeting, localDateKey, pluralize, workoutDateKey } from '../lib/format';

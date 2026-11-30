@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { sendJson } from '../api';
+import { apiRequest, sendJson } from '../api';
 import { useApp } from '../context';
 import { formatClock } from '../lib/format';
 import { elapsedSeconds, sessionProgress } from '../lib/workoutSession';
-import Icon from '../pages/Icon';
+import GlobalSearchDialog from '../component/GlobalSearchDialog';
+import Icon from '../component/Icon';
+import NotificationsPanel from '../component/NotificationsPanel';
 import { Avatar } from './ui';
 import { cx } from '../lib/cx';
 
@@ -83,10 +85,35 @@ function ActiveWorkoutBanner() {
   );
 }
 
+/** Where a search result leads: a section, an exercise in the library, a past workout, or the plan. */
+function searchDestination(selection) {
+  if (selection.type === 'exercise') return ['/library', { state: { search: selection.exerciseName } }];
+  if (selection.type === 'workout') {
+    const [kind, id] = String(selection.id || '').split(':');
+    return [kind === 'history' && id ? `/history/${id}` : selection.screen === 'plan' ? '/plan' : '/history'];
+  }
+  return [NAV_ITEMS.find((item) => item.id === selection.screen)?.path || '/'];
+}
+
 function AppShell({ section, children }) {
   const { user, navigate, signOut, session } = useApp();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  // Unread reminders: checked on load and every minute (the server creates them on a schedule).
+  useEffect(() => {
+    let active = true;
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const refresh = () => apiRequest(`/notifications?timeZone=${encodeURIComponent(timeZone)}`)
+      .then((response) => { if (active) setUnreadCount(response.unreadCount); })
+      .catch(() => {});
+    refresh();
+    const timer = window.setInterval(refresh, 60 * 1000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [user.id]);
   const [menuSection, setMenuSection] = useState(section);
   // Close menus when navigating (adjusting state when a prop changes, without an effect).
   if (menuSection !== section) {
@@ -151,6 +178,21 @@ function AppShell({ section, children }) {
           <button aria-label="Open menu" className="btn-icon -ml-2 lg:hidden" onClick={() => setDrawerOpen(true)} type="button"><Icon name="menu" /></button>
           <div className="lg:hidden"><Brand /></div>
           <div className="flex-1" />
+          <button aria-label="Search" className="btn-icon" onClick={() => setSearchOpen(true)} title="Search" type="button"><Icon name="search" /></button>
+          <button
+            aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`}
+            className="btn-icon relative"
+            onClick={() => setNotificationsOpen(true)}
+            title="Notifications"
+            type="button"
+          >
+            <Icon name="bell" />
+            {unreadCount > 0 && (
+              <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+            )}
+          </button>
           <ThemeToggle />
           <div className="relative">
             <button
@@ -186,6 +228,16 @@ function AppShell({ section, children }) {
       <main className="mx-auto max-w-6xl px-4 pb-32 pt-6 sm:px-6 lg:pb-16 lg:pt-8">{children}</main>
 
       <ActiveWorkoutBanner />
+
+      {searchOpen && (
+        <GlobalSearchDialog
+          onClose={() => setSearchOpen(false)}
+          onSelect={(selection) => { setSearchOpen(false); navigate(...searchDestination(selection)); }}
+          pages={NAV_ITEMS}
+          userId={user.id}
+        />
+      )}
+      {notificationsOpen && <NotificationsPanel onClose={() => setNotificationsOpen(false)} onUnreadCountChange={setUnreadCount} />}
 
       <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
         <div className="mx-auto grid max-w-md grid-cols-5">

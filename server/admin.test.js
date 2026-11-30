@@ -213,10 +213,10 @@ test('analytics combine SQLite totals with MongoDB events', async () => {
 
 test('custom exercise moderation and deleting a member clean up', async () => {
   await member.fetch('/exercises', { method: 'POST', body: json({ name: 'Spam Lift', category: 'Upper body', level: 'Beginner', sets: 3, reps: '10 reps', instruction: 'Do it.' }) });
-  const exercises = await (await admin.fetch('/admin/exercises?q=spam')).json();
+  const exercises = await (await admin.fetch('/admin/custom-exercises?q=spam')).json();
   assert.equal(exercises[0].ownerEmail, 'mia@example.com');
-  assert.equal((await admin.fetch(`/admin/exercises/${exercises[0].id}`, { method: 'DELETE' })).status, 204);
-  assert.deepEqual(await (await admin.fetch('/admin/exercises?q=spam')).json(), []);
+  assert.equal((await admin.fetch(`/admin/custom-exercises/${exercises[0].id}`, { method: 'DELETE' })).status, 204);
+  assert.deepEqual(await (await admin.fetch('/admin/custom-exercises?q=spam')).json(), []);
 
   assert.equal((await admin.fetch(`/admin/users/${memberId}`, { method: 'DELETE' })).status, 204);
   assert.equal((await admin.fetch(`/admin/users/${memberId}`)).status, 404);

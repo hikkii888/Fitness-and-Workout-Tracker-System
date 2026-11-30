@@ -78,7 +78,9 @@ The administrator portal is a separate website from the workout tracker. To gran
 ADMIN_EMAILS=admin@example.com npm run dev:admin
 ```
 
-This starts the API and the admin site at `http://localhost:5174`. Admins can also make other members admins from the portal.
+This starts the API and the admin site at `http://localhost:5174`. Only admins can open it: accounts listed in `ADMIN_EMAILS`, or members another admin made an admin from the portal.
+
+The admin portal manages the shared exercise catalog, assigns reusable workout-plan templates to clients, and shows each client's logged workouts and completion progress. A client is active when they have logged a workout in the last 30 days; weekly completion is completed scheduled sessions divided by scheduled sessions for clients with assigned plans.
 
 The portal has Overview (analytics), Members (add, view, edit, disable, delete), Feedback, Announcements, Exercises, Audit
 log, and System tabs.
@@ -149,7 +151,12 @@ Every endpoint except `/api/health`, `/api/auth/register`, `/api/auth/login`, `/
 | `GET` | `/api/admin/overview` | Platform totals (admins only) |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/api/admin/users`, `/api/admin/users/:id` | Members CRUD (MongoDB): search / create / edit name, email, disabled, admin / delete |
 | `POST` | `/api/admin/users/:id/reset-password` | Set a one-time temporary password |
-| `GET` / `DELETE` | `/api/admin/exercises`, `/api/admin/exercises/:id` | Review / delete members' custom exercises |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/admin/exercises[/:exerciseId]` | Manage the shared exercise catalog |
+| `GET` | `/api/admin/plans` | List reusable workout-plan templates |
+| `GET` | `/api/admin/clients` | List clients and assigned-plan summaries |
+| `GET` | `/api/admin/clients/:id/progress` | A client's logged workouts and completion progress |
+| `PUT` | `/api/admin/clients/:id/plan` | Assign a workout-plan template to a client |
+| `GET` / `DELETE` | `/api/admin/custom-exercises[/:id]` | Review / delete members' custom exercises |
 | `GET` | `/api/admin/analytics`, `/api/admin/status`, `/api/admin/api-usage` | Charts, MongoDB status, ExerciseAPI usage |
 | `DELETE` | `/api/admin/api-cache` | Clear the shared ExerciseAPI cache |
 | `GET` / `PUT` | `/api/admin/settings` | App settings (MongoDB) |
@@ -159,6 +166,10 @@ Every endpoint except `/api/health`, `/api/auth/register`, `/api/auth/login`, `/
 | `GET` | `/api/announcements` | Live announcements for members |
 | `GET` / `POST` | `/api/feedback` | A member's own feedback / send feedback |
 | `GET` | `/api/settings` | Public settings (sign-ups and feedback on/off) |
+| `GET` | `/api/search?q=` | Search exercises, workouts, and plan sessions |
+| `GET` | `/api/notifications` | Notifications, unread count, and reminder preferences |
+| `PUT` | `/api/notifications/preferences` | Save reminder times, hydration nudges, time zone |
+| `POST` / `PATCH` | `/api/notifications/read-all`, `/api/notifications/:id/read` | Mark notifications read |
 | `GET` / `PUT` / `DELETE` | `/api/body-weights`, `/api/body-weights/:date` | Body-weight log |
 | `GET` / `PUT` | `/api/fitness-goal` | Goal, days, experience, split |
 | `GET` / `PUT` | `/api/workout-plan` | Generated weekly plan |

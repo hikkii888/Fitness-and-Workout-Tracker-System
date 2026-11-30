@@ -21,6 +21,21 @@ function RankedList({ items, empty }) {
 const SPLIT_LABELS = { auto: 'Recommended', 'full-body': 'Full Body', 'upper-lower': 'Upper / Lower', ppl: 'Push / Pull / Legs' };
 const shortDay = (key) => new Date(`${key}T00:00:00`).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
 
+/** Coaching program numbers: plans assigned, weekly completion, catalog size. */
+function ProgramStats() {
+  const state = useAdminData('/admin/overview');
+  if (!state.data) return null;
+  const data = state.data;
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <StatCard hint={`${data.activeClients} active`} icon="target" label="Clients on a plan" value={data.assignedClients} />
+      <StatCard hint={`${data.weeklyCompleted} of ${data.weeklyScheduled} scheduled sessions`} icon="check" label="Weekly completion" tone="accent" unit="%" value={data.weeklyCompletionRate} />
+      <StatCard hint="Shared catalog" icon="library" label="Exercises" tone="info" value={data.totalExercises} />
+      <StatCard hint="Templates to assign" icon="calendar" label="Workout plans" tone="warning" value={data.totalWorkoutPlans} />
+    </div>
+  );
+}
+
 export default function Overview() {
   const state = useAdminData('/admin/analytics');
   return (
@@ -33,6 +48,8 @@ export default function Overview() {
             <StatCard hint={`${data.activeMembers30} active in 30 days`} icon="chart" label="Workouts logged" tone="info" value={data.totals.workouts.toLocaleString()} />
             <StatCard hint={`${data.totals.challengesStarted} started in total`} icon="target" label="Active challenges" tone="warning" value={data.totals.challengesActive} />
           </div>
+
+          <ProgramStats />
 
           <div className="grid gap-4 lg:grid-cols-2">
             <section className="card card-pad">

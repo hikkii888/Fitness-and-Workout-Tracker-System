@@ -4,7 +4,7 @@ import { useApp } from '../context';
 import { ConfirmDialog, EmptyState, ErrorAlert, Field, LoadingBlock, Modal, Spinner } from '../components/ui';
 import { pluralize } from '../lib/format';
 import { cx } from '../lib/cx';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 
 const REST_OPTIONS = [0, 30, 45, 60, 75, 90, 120, 150, 180, 240];
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];

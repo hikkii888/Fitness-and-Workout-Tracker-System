@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiRequest, sendJson } from '../src/api.js';
 import { ConfirmDialog, EmptyState, ErrorAlert, Field, Modal, Spinner } from '../src/components/ui.js';
 import { pluralize } from '../src/lib/format.js';
-import Icon from '../src/pages/Icon.js';
+import Icon from '../src/component/Icon.js';
 import { formatDay, useAdminData } from './adminData.js';
 import { Loadable, Pill } from './shared.jsx';
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiRequest, sendJson } from '../src/api.js';
 import { ErrorAlert, Field, Spinner } from '../src/components/ui.js';
 import { applyTheme, readStoredTheme } from '../src/lib/theme.js';
-import Icon from '../src/pages/Icon.js';
+import Icon from '../src/component/Icon.js';
 import AdminPortal from './AdminPortal.jsx';
 
 // In dev the member app runs on its own Vite port; when built, both are served by Express.
