@@ -28,7 +28,9 @@ The administrator portal is a separate website from the workout tracker. To gran
 ADMIN_EMAILS=admin@example.com npm run dev:admin
 ```
 
-This starts the API and standalone admin website at `http://localhost:5174`. Only configured accounts can access the portal or protected admin overview API.
+This starts the API and standalone admin website at `http://localhost:5174`. Only configured accounts can access the portal and protected admin APIs.
+
+The admin portal reads live data from SQLite. Administrators can manage the shared exercise catalog, assign reusable workout-plan templates to clients, and inspect clients' logged workouts and completion progress. A client is active when they have logged a workout in the last 30 days; weekly completion is completed scheduled sessions divided by scheduled sessions for clients with assigned plans.
 
 To serve both websites from a production API, build both frontends before starting the server:
 
@@ -92,6 +94,12 @@ All endpoints are under `/api`. Successful list requests return JSON arrays; val
 | `POST` | `/api/auth/login` | Sign in to an existing account |
 | `GET` | `/api/auth/me` | Read the signed-in account |
 | `GET` | `/api/admin/overview` | Read platform totals (requires an email in `ADMIN_EMAILS`) |
+| `GET` | `/api/admin/exercises` | List shared exercises for the admin library |
+| `POST` / `PUT` / `DELETE` | `/api/admin/exercises` or `/api/admin/exercises/:exerciseId` | Manage shared exercises |
+| `GET` | `/api/admin/plans` | List reusable workout-plan templates |
+| `GET` | `/api/admin/clients` | List clients and assigned-plan summaries |
+| `GET` | `/api/admin/clients/:id/progress` | Read a client's logged workouts and completion progress |
+| `PUT` | `/api/admin/clients/:id/plan` | Assign a shared workout-plan template to a client |
 | `PATCH` | `/api/auth/profile` | Update name, email, avatar, age, gender, phone, and address |
 | `PATCH` | `/api/auth/password` | Change the signed-in account password |
 | `POST` | `/api/auth/logout` | Sign out and clear the session |
