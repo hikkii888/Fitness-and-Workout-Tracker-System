@@ -1,103 +1,186 @@
-:root {
-  color: #233d35;
-  background: #f5f7f2;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
-  font-optical-sizing: auto;
-
-  --type-body: clamp(15px, 1vw, 17px);
-  --type-control: clamp(15px, .95vw, 16px);
-  --type-nav: clamp(15px, 1vw, 16px);
-  --type-secondary: clamp(13px, .9vw, 14px);
-  --type-card-heading: clamp(18px, 1.35vw, 20px);
-  --type-section-heading: clamp(22px, 1.65vw, 24px);
-  --type-page-title: clamp(28px, 2.1vw, 32px);
-  --type-hero-title: clamp(28px, 2vw, 32px);
+/* ------------------------------------------------------------------------ */
+/* Design tokens (space-separated RGB so Tailwind can apply opacity).        */
+/* ------------------------------------------------------------------------ */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: 244 246 242;
+  --surface: 255 255 255;
+  --surface-2: 238 242 237;
+  --line: 223 229 222;
+  --ink: 17 33 28;
+  --muted: 101 117 109;
+  --primary: 21 54 47;
+  --primary-fg: 255 255 255;
+  --accent: 196 238 74;
+  --accent-fg: 21 54 47;
+  --brand: 39 128 98;
+  --danger: 205 60 60;
+  --warning: 214 140 30;
+  --success: 39 145 98;
+  --info: 59 118 196;
 }
 
-* {
-  box-sizing: border-box;
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: 10 14 12;
+  --surface: 20 26 23;
+  --surface-2: 29 37 33;
+  --line: 40 50 45;
+  --ink: 236 242 238;
+  --muted: 143 158 150;
+  --primary: 205 240 98;
+  --primary-fg: 14 28 23;
+  --accent: 205 240 98;
+  --accent-fg: 14 28 23;
+  --brand: 110 207 160;
+  --danger: 240 104 104;
+  --warning: 240 176 80;
+  --success: 98 204 146;
+  --info: 120 170 240;
 }
 
-body {
-  margin: 0;
-  min-height: 100vh;
-  min-width: 320px;
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-bg font-sans text-ink antialiased;
+    min-height: 100vh;
+    min-width: 320px;
+    margin: 0;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  * {
+    @apply border-line;
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-brand/60 ring-offset-2 ring-offset-bg;
+  }
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number'] {
+    -moz-appearance: textfield;
+  }
 }
 
-button,
-select {
-  font: inherit;
+@layer components {
+  .card {
+    @apply rounded-2xl border border-line bg-surface shadow-card;
+  }
+  .card-pad {
+    @apply p-5 sm:p-6;
+  }
+  .eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-[0.12em] text-muted;
+  }
+  .h-title {
+    @apply text-lg font-semibold tracking-tight text-ink;
+  }
+
+  .btn {
+    @apply inline-flex min-h-[40px] items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 text-sm font-semibold transition
+      duration-150 active:scale-[.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn svg {
+    @apply h-4 w-4 shrink-0;
+  }
+  .btn-primary {
+    @apply btn bg-primary text-primary-fg shadow-sm hover:brightness-110;
+  }
+  .btn-accent {
+    @apply btn bg-accent text-accent-fg shadow-sm hover:brightness-105;
+  }
+  .btn-secondary {
+    @apply btn border border-line bg-surface text-ink hover:bg-surface-2;
+  }
+  .btn-ghost {
+    @apply btn text-muted hover:bg-surface-2 hover:text-ink;
+  }
+  .btn-danger {
+    @apply btn bg-danger text-white hover:brightness-110;
+  }
+  .btn-sm {
+    @apply min-h-[32px] rounded-lg px-3 text-xs;
+  }
+  .btn-icon {
+    @apply inline-flex h-10 w-10 items-center justify-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-ink
+      disabled:pointer-events-none disabled:opacity-40;
+  }
+  .btn-icon svg {
+    @apply h-[18px] w-[18px];
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-xs font-semibold text-muted;
+  }
+  .input {
+    @apply block min-h-[42px] w-full rounded-xl border border-line bg-surface px-3.5 text-sm text-ink placeholder:text-muted/70
+      transition focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25;
+  }
+  select.input {
+    @apply cursor-pointer appearance-none bg-no-repeat pr-9;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23889890' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 12px center;
+  }
+  textarea.input {
+    @apply py-2.5;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-[11px] font-semibold capitalize text-muted;
+  }
+  .chip-accent {
+    @apply chip bg-accent/25 text-ink dark:bg-accent/15 dark:text-accent;
+  }
+
+  .alert {
+    @apply flex items-start gap-3 rounded-xl border px-4 py-3 text-sm;
+  }
+  .alert-error {
+    @apply alert border-danger/30 bg-danger/10 text-danger;
+  }
+  .alert-info {
+    @apply alert border-info/30 bg-info/10 text-ink;
+  }
+
+  .segmented {
+    @apply inline-flex rounded-xl bg-surface-2 p-1;
+  }
+  .segmented > button {
+    @apply rounded-lg px-3 py-1.5 text-xs font-semibold text-muted transition hover:text-ink;
+  }
+  .segmented > button[aria-pressed='true'] {
+    @apply bg-surface text-ink shadow-sm;
+  }
+
+  .skeleton {
+    @apply relative overflow-hidden rounded-xl bg-surface-2;
+  }
+  .skeleton::after {
+    content: '';
+    @apply absolute inset-0 -translate-x-full;
+    background: linear-gradient(90deg, transparent, rgb(var(--surface) / 0.6), transparent);
+    animation: shimmer 1.4s infinite;
+  }
+
+  .stat-value {
+    @apply text-2xl font-bold tabular-nums tracking-tight text-ink;
+  }
 }
 
-#root :where(*) {
-  font-size: var(--type-body);
-}
-
-#root :where(h1) {
-  font-size: var(--type-page-title);
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-
-#root :where(h2) {
-  font-size: var(--type-section-heading);
-}
-
-#root :where(h3, h4, h5, h6) {
-  font-size: var(--type-card-heading);
-}
-
-#root :where(.topbar h1, .account-card h1) {
-  font-size: var(--type-page-title);
-}
-
-#root :where(.welcome-card h2, .goal-card h2, .screen-intro h2, .plan-hero h2, .achievement-hero h2, .workout-complete-screen h2) {
-  font-size: var(--type-hero-title);
-}
-
-#root :where(small, .eyebrow, [class*="caption"], [class*="metadata"], [class*="hint"], [class*="status"], .exercise-step, .exercise-tags, .streak-pill, .schedule-day-name, .schedule-today-label, .up-next-label, .api-exercise-media-badge) {
-  font-size: var(--type-secondary);
-}
-
-#root :where(button, input, select, textarea, label, .side-nav-item) {
-  font-size: var(--type-control);
-}
-
-#root :where(.side-nav-item) {
-  font-size: var(--type-nav);
-}
-
-#root :where(.help-card-heading strong) {
-  font-size: 18px;
-}
-
-#root :where(.brand > span:not(.brand-mark), .brand-period) {
-  font-size: 22px;
-}
-
-#root :where(.metric-number, .analytics-stat strong, .progress-metric-card strong, .plan-overall-progress strong, .level-badge strong) {
-  font-size: clamp(20px, 1.65vw, 26px);
-}
-
-#root :where(.progress-period-summary strong, .comparison-value strong, .scheduled-date-badge strong) {
-  font-size: clamp(17px, 1.3vw, 20px);
-}
-
-#root :where(.goal-ring > span, .difficulty-number) {
-  font-size: 20px;
-}
-
-#root :where(.week-nav-button) {
-  font-size: 27px;
-}
-
-@media (max-width: 720px) {
-  #root :where(.topbar h1) {
-    font-size: 28px;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
   }
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../api';
+import { ErrorAlert, Modal } from '../components/ui';
 import Icon from './Icon';
 
 const emptySearchData = { exercises: [], workouts: [], popularExercises: [] };
@@ -23,6 +24,29 @@ function loadRecentSearches(userId) {
   }
 }
 
+function ResultGroup({ label, children }) {
+  return (
+    <section aria-label={label}>
+      <p className="eyebrow mb-1 mt-3 px-1">{label}</p>
+      <ul className="space-y-0.5">{children}</ul>
+    </section>
+  );
+}
+
+function ResultButton({ icon, title, subtitle, onClick }) {
+  return (
+    <li>
+      <button className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-surface-2" onClick={onClick} type="button">
+        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-muted"><Icon className="h-4 w-4" name={icon} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{title}</span>
+          {subtitle && <span className="block truncate text-xs text-muted">{subtitle}</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
 function GlobalSearchDialog({ pages, onClose, onSelect, userId }) {
   const [query, setQuery] = useState('');
   const normalizedQuery = query.trim().toLowerCase();
@@ -44,14 +68,6 @@ function GlobalSearchDialog({ pages, onClose, onSelect, userId }) {
   const exerciseResults = visibleSearchData.exercises;
   const workoutResults = visibleSearchData.workouts;
   const popularExercises = visibleSearchData.popularExercises;
-
-  useEffect(() => {
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(normalizedQuery), normalizedQuery ? 350 : 0);
@@ -103,134 +119,102 @@ function GlobalSearchDialog({ pages, onClose, onSelect, userId }) {
     if (firstExercise) {
       onSelect({ type: 'exercise', exerciseName: firstExercise.name });
     } else if (firstWorkout) {
-      onSelect({ type: 'workout', screen: firstWorkout.screen });
+      onSelect({ type: 'workout', id: firstWorkout.id, screen: firstWorkout.screen });
     } else if (pageResults[0]) {
       onSelect({ type: 'page', screen: pageResults[0].id });
     }
   };
 
   return (
-    <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section aria-labelledby="global-search-title" aria-modal="true" className="history-dialog global-search-dialog" role="dialog">
-        <button aria-label="Close search" className="dialog-close" onClick={onClose} type="button">×</button>
-        <span className="dialog-symbol"><Icon name="search" /></span>
-        <p className="eyebrow">QUICK FIND</p>
-        <h2 id="global-search-title">Search your training space</h2>
-        <label className="global-search-field">
-          <Icon name="search" />
-          <span className="sr-only">Search app sections, exercises, and workouts</span>
-          <input
-            autoFocus
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={submitSearch}
-            placeholder="Search pages or exercises..."
-            type="search"
-            value={query}
-          />
-        </label>
+    <Modal onClose={onClose} open size="lg" title="Search">
+      <label className="relative block">
+        <span className="sr-only">Search app sections, exercises, and workouts</span>
+        <Icon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" name="search" />
+        <input
+          autoFocus
+          className="input pl-9"
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={submitSearch}
+          placeholder="Search pages, exercises, or workouts…"
+          type="search"
+          value={query}
+        />
+      </label>
 
-        <div aria-live="polite" className="global-search-results">
-          {searchError && <p className="api-error" role="alert">{searchError}</p>}
-          {historyError && <p className="api-error" role="alert">{historyError}</p>}
-          {pageResults.length > 0 && (
-            <section aria-label="App sections">
-              <p className="global-search-group-title">APP SECTIONS</p>
-              {pageResults.map((page) => (
-                <button
-                  className="global-search-result"
-                  key={page.id}
-                  onClick={() => selectResult({ type: 'page', screen: page.id })}
-                  type="button"
-                >
-                  <Icon name={page.icon} />
-                  <span>{page.label}</span>
-                  <small>Open section</small>
-                </button>
-              ))}
-            </section>
-          )}
+      <div aria-live="polite" className="mt-2 max-h-[60vh] overflow-y-auto">
+        <ErrorAlert className="mt-3" message={searchError} />
+        <ErrorAlert className="mt-3" message={historyError} />
+        {pageResults.length > 0 && (
+          <ResultGroup label="App sections">
+            {pageResults.map((page) => (
+              <ResultButton icon={page.icon} key={page.id} onClick={() => selectResult({ type: 'page', screen: page.id })} subtitle="Open section" title={page.label} />
+            ))}
+          </ResultGroup>
+        )}
 
-          {exerciseResults.length > 0 && (
-            <section aria-label="Exercise library results">
-              <p className="global-search-group-title">EXERCISES</p>
-              {exerciseResults.map((exercise) => (
-                <button
-                  className="global-search-result"
-                  key={exercise.id}
-                  onClick={() => selectResult({ type: 'exercise', exerciseName: exercise.name })}
-                  type="button"
-                >
-                  <Icon name="library" />
-                  <span>{exercise.name}</span>
-                  <small>{[exercise.targetMuscleGroup, exercise.equipment, exercise.category].filter(Boolean).join(' · ')}</small>
-                </button>
-              ))}
-            </section>
-          )}
+        {exerciseResults.length > 0 && (
+          <ResultGroup label="Exercises">
+            {exerciseResults.map((exercise) => (
+              <ResultButton
+                icon="library"
+                key={exercise.id}
+                onClick={() => selectResult({ type: 'exercise', exerciseName: exercise.name })}
+                subtitle={[exercise.targetMuscleGroup, exercise.equipment, exercise.category].filter(Boolean).join(' · ')}
+                title={exercise.name}
+              />
+            ))}
+          </ResultGroup>
+        )}
 
-          {workoutResults.length > 0 && (
-            <section aria-label="Workouts">
-              <p className="global-search-group-title">WORKOUTS</p>
-              {workoutResults.map((workout) => (
-                <button
-                  className="global-search-result"
-                  key={workout.id}
-                  onClick={() => selectResult({ type: 'workout', screen: workout.screen })}
-                  type="button"
-                >
-                  <Icon name={workout.screen === 'plan' ? 'calendar' : 'history'} />
-                  <span>{workout.name}</span>
-                  <small>{workout.subtitle}</small>
-                </button>
-              ))}
-            </section>
-          )}
+        {workoutResults.length > 0 && (
+          <ResultGroup label="Workouts">
+            {workoutResults.map((workout) => (
+              <ResultButton
+                icon={workout.screen === 'plan' ? 'calendar' : 'history'}
+                key={workout.id}
+                onClick={() => selectResult({ type: 'workout', id: workout.id, screen: workout.screen })}
+                subtitle={workout.subtitle}
+                title={workout.name}
+              />
+            ))}
+          </ResultGroup>
+        )}
 
-          {!normalizedQuery && (
-            <>
-              {recentSearches.length > 0 && (
-                <section aria-label="Recent searches">
-                  <p className="global-search-group-title">RECENT SEARCHES</p>
-                  {recentSearches.map((recent) => (
-                    <button className="global-search-result" key={recent} onClick={() => setQuery(recent)} type="button">
-                      <Icon name="history" />
-                      <span>{recent}</span>
-                      <small>Search again</small>
-                    </button>
-                  ))}
-                </section>
-              )}
-              {popularExercises.length > 0 && (
-                <section aria-label="Popular exercises">
-                  <p className="global-search-group-title">POPULAR EXERCISES</p>
-                  {popularExercises.map((exercise) => (
-                    <button
-                      className="global-search-result"
-                      key={exercise.id}
-                      onClick={() => selectResult({ type: 'exercise', exerciseName: exercise.name })}
-                      type="button"
-                    >
-                      <Icon name="bolt" />
-                      <span>{exercise.name}</span>
-                      <small>{[exercise.targetMuscleGroup, exercise.equipment].filter(Boolean).join(' · ')}</small>
-                    </button>
-                  ))}
-                </section>
-              )}
-            </>
-          )}
+        {!normalizedQuery && (
+          <>
+            {recentSearches.length > 0 && (
+              <ResultGroup label="Recent searches">
+                {recentSearches.map((recent) => (
+                  <ResultButton icon="history" key={recent} onClick={() => setQuery(recent)} subtitle="Search again" title={recent} />
+                ))}
+              </ResultGroup>
+            )}
+            {popularExercises.length > 0 && (
+              <ResultGroup label="Popular exercises">
+                {popularExercises.map((exercise) => (
+                  <ResultButton
+                    icon="bolt"
+                    key={exercise.id}
+                    onClick={() => selectResult({ type: 'exercise', exerciseName: exercise.name })}
+                    subtitle={[exercise.targetMuscleGroup, exercise.equipment].filter(Boolean).join(' · ')}
+                    title={exercise.name}
+                  />
+                ))}
+              </ResultGroup>
+            )}
+          </>
+        )}
 
-          {(loading || waitingForSearch) && <p className="global-search-empty" role="status">Searching…</p>}
-          {normalizedQuery && !loading && !waitingForSearch
-            && pageResults.length === 0 && exerciseResults.length === 0 && workoutResults.length === 0 && (
-            <p className="global-search-empty">No sections, exercises, or workouts match “{query.trim()}”.</p>
-          )}
-          {!normalizedQuery && !loading && recentSearches.length === 0 && popularExercises.length === 0 && (
-            <p className="global-search-empty">Type a page name or exercise to search.</p>
-          )}
-        </div>
-      </section>
-    </div>
+        {(loading || waitingForSearch) && <p className="px-1 py-4 text-sm text-muted" role="status">Searching…</p>}
+        {normalizedQuery && !loading && !waitingForSearch
+          && pageResults.length === 0 && exerciseResults.length === 0 && workoutResults.length === 0 && (
+          <p className="px-1 py-4 text-sm text-muted">No sections, exercises, or workouts match “{query.trim()}”.</p>
+        )}
+        {!normalizedQuery && !loading && recentSearches.length === 0 && popularExercises.length === 0 && (
+          <p className="px-1 py-4 text-sm text-muted">Type a page name or exercise to search.</p>
+        )}
+      </div>
+    </Modal>
   );
 }
 

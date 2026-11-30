@@ -1,12 +1,242 @@
 import { useState } from 'react';
-import { apiRequest } from '../api';
+import { apiRequest, sendJson } from '../api';
+import { useApp } from '../context';
+import Icon from '../component/Icon';
+import { LineChart } from '../components/charts';
+import { Avatar, ErrorAlert, Field, Modal, PageHeader, Segmented, Spinner } from '../components/ui';
+import { formatDate, formatWeight, kgToUnit, localDateKey, roundWeight, unitToKg } from '../lib/format';
+import { normalizeFitnessProfile } from '../workoutPlan';
+import { downloadFile, workoutsToCsv } from '../lib/exportCsv';
+import { MEASUREMENTS, formatMeasurement, fromDisplay, lengthUnit } from '../lib/measurements';
 
-function initials(name) {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'U';
+function Section({ title, description, children }) {
+  return (
+    <section className="card grid gap-6 p-5 sm:p-6 lg:grid-cols-[240px_1fr]">
+      <div>
+        <h2 className="font-semibold">{title}</h2>
+        {description && <p className="mt-1 text-sm text-muted">{description}</p>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
 }
 
-export default function ProfilePage({ user, onUserUpdated, onLogout }) {
-  const [fields, setFields] = useState({
+function useSaver() {
+  const { setUser, notify } = useApp();
+  const [saving, setSaving] = useState('');
+  const [error, setError] = useState({});
+  const save = async (key, body, message = 'Settings saved.') => {
+    setSaving(key);
+    setError((current) => ({ ...current, [key]: '' }));
+    try {
+      const { user } = await sendJson('/auth/profile', 'PATCH', body);
+      setUser(user);
+      notify(message);
+      return true;
+    } catch (requestError) {
+      setError((current) => ({ ...current, [key]: requestError.message }));
+      return false;
+    } finally {
+      setSaving('');
+    }
+  };
+  return { saving, error, save };
+}
+
+function BodyWeightSection() {
+  const { bodyWeights, setBodyWeights, units, notify } = useApp();
+  const [date, setDate] = useState(() => localDateKey());
+  const [weight, setWeight] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (event) => {
+    event.preventDefault();
+    const kg = unitToKg(weight.replace(',', '.'), units);
+    if (!kg || kg < 20 || kg > 400) return setError(`Enter a weight between ${units === 'lb' ? '44 and 880 lb' : '20 and 400 kg'}.`);
+    if (!date || date > localDateKey()) return setError('Choose today or an earlier date.');
+    setBusy(true);
+    setError('');
+    try {
+      const saved = await sendJson(`/body-weights/${date}`, 'PUT', { weightKg: kg });
+      setBodyWeights((current) => [...current.filter((entry) => entry.date !== saved.date), saved].sort((a, b) => a.date.localeCompare(b.date)));
+      setWeight('');
+      notify('Weight logged.');
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (entry) => {
+    try {
+      await apiRequest(`/body-weights/${entry.date}`, { method: 'DELETE' });
+      setBodyWeights((current) => current.filter((item) => item.date !== entry.date));
+      notify('Entry removed.');
+    } catch (requestError) {
+      notify(requestError.message, 'error');
+    }
+  };
+  return (
+    <Section description="Log your weight regularly (same time of day is best) to see the trend." title="Body weight">
+      <form className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={submit}>
+        <Field className="sm:w-44" label="Date"><input className="input" max={localDateKey()} onChange={(event) => setDate(event.target.value)} type="date" value={date} /></Field>
+        <Field className="sm:w-40" label={`Weight (${units})`}><input className="input" inputMode="decimal" onChange={(event) => setWeight(event.target.value)} placeholder={units === 'lb' ? '165' : '75.0'} value={weight} /></Field>
+        <button className="btn-primary" disabled={busy || !weight} type="submit">{busy ? <Spinner /> : <Icon name="plus" />}Log weight</button>
+      </form>
+      <ErrorAlert className="mt-3" message={error} />
+      {bodyWeights.length > 1 && (
+        <div className="mt-5">
+          <LineChart ariaLabel="Body weight trend" formatValue={(value) => `${roundWeight(value)} ${units}`} height={160} points={bodyWeights.map((entry) => ({ label: formatDate(entry.date, { month: 'short', day: 'numeric' }), title: formatDate(entry.date), value: kgToUnit(entry.weightKg, units) }))} />
+        </div>
+      )}
+      {bodyWeights.length > 0 && (
+        <ul className="mt-4 max-h-60 divide-y divide-line overflow-y-auto rounded-xl border border-line">
+          {[...bodyWeights].reverse().map((entry) => (
+            <li className="flex items-center justify-between px-3 py-2 text-sm" key={entry.date}>
+              <span className="text-muted">{formatDate(entry.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</span>
+              <span className="flex items-center gap-2"><strong className="tabular-nums">{formatWeight(entry.weightKg, units)}</strong>
+                <button aria-label={`Delete weight for ${entry.date}`} className="btn-icon h-8 w-8 hover:text-danger" onClick={() => remove(entry)} type="button"><Icon name="trash" /></button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function MeasurementsSection() {
+  const { bodyMeasurements, setBodyMeasurements, units, notify } = useApp();
+  const [date, setDate] = useState(() => localDateKey());
+  const [values, setValues] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const unit = lengthUnit(units);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    const body = {};
+    for (const { key, label } of MEASUREMENTS) {
+      const value = fromDisplay(key, values[key], units);
+      if (Number.isNaN(value)) return setError(`${label} must be a number.`);
+      body[key] = value;
+    }
+    if (Object.values(body).every((value) => value === null)) return setError('Enter at least one measurement.');
+    if (!date || date > localDateKey()) return setError('Choose today or an earlier date.');
+    setBusy(true);
+    setError('');
+    try {
+      const saved = await sendJson(`/body-measurements/${date}`, 'PUT', body);
+      setBodyMeasurements((current) => [...current.filter((entry) => entry.date !== saved.date), saved].sort((a, b) => a.date.localeCompare(b.date)));
+      setValues({});
+      notify('Measurements saved.');
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+    return undefined;
+  };
+
+  const remove = async (entry) => {
+    try {
+      await apiRequest(`/body-measurements/${entry.date}`, { method: 'DELETE' });
+      setBodyMeasurements((current) => current.filter((item) => item.date !== entry.date));
+      notify('Entry removed.');
+    } catch (requestError) {
+      notify(requestError.message, 'error');
+    }
+  };
+
+  return (
+    <Section description={`Track how your body changes beyond the scale. Lengths in ${unit === 'in' ? 'inches' : 'centimetres'}; fill in only what you measure. Saving the same date again updates it.`} title="Body measurements">
+      <form className="space-y-4" onSubmit={submit}>
+        <Field className="sm:w-44" label="Date"><input className="input" max={localDateKey()} onChange={(event) => setDate(event.target.value)} type="date" value={date} /></Field>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {MEASUREMENTS.map(({ key, label, percent }) => (
+            <Field key={key} label={`${label} (${percent ? '%' : unit})`}>
+              <input className="input" inputMode="decimal" onChange={(event) => setValues((current) => ({ ...current, [key]: event.target.value }))} placeholder="—" value={values[key] ?? ''} />
+            </Field>
+          ))}
+        </div>
+        <ErrorAlert message={error} />
+        <button className="btn-primary" disabled={busy} type="submit">{busy ? <Spinner /> : <Icon name="plus" />}Save measurements</button>
+      </form>
+      {bodyMeasurements.length > 0 && (
+        <div className="relative mt-5 overflow-x-auto rounded-xl border border-line">
+          <table className="w-full min-w-[560px] text-sm">
+            <thead>
+              <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-muted">
+                <th className="px-3 py-2">Date</th>
+                {MEASUREMENTS.map(({ key, label }) => <th className="px-2 py-2" key={key}>{label}</th>)}
+                <th className="px-2 py-2"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...bodyMeasurements].reverse().map((entry) => (
+                <tr className="border-b border-line/60 last:border-0" key={entry.date}>
+                  <td className="whitespace-nowrap px-3 py-2 text-muted">{formatDate(entry.date, { month: 'short', day: 'numeric', year: 'numeric' })}</td>
+                  {MEASUREMENTS.map(({ key }) => <td className="whitespace-nowrap px-2 py-2 tabular-nums" key={key}>{formatMeasurement(key, entry[key], units)}</td>)}
+                  <td className="px-2 py-1 text-right"><button aria-label={`Delete measurements for ${entry.date}`} className="btn-icon h-8 w-8 hover:text-danger" onClick={() => remove(entry)} type="button"><Icon name="trash" /></button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function DataExportSection() {
+  const { workouts, units, notify } = useApp();
+  const [busy, setBusy] = useState('');
+  const today = localDateKey();
+  const exportJson = async () => {
+    setBusy('json');
+    try {
+      const data = await apiRequest('/export');
+      downloadFile(`form-export-${today}.json`, JSON.stringify(data, null, 2), 'application/json');
+      notify('Your data was downloaded.');
+    } catch (requestError) {
+      notify(requestError.message, 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+  const exportCsv = () => {
+    downloadFile(`form-workouts-${today}.csv`, workoutsToCsv(workouts, units), 'text/csv;charset=utf-8');
+    notify('Workout sets downloaded as CSV.');
+  };
+  return (
+    <Section description="Download a copy of everything saved to your account. Files stay on your computer." title="Your data">
+      <div className="flex flex-wrap gap-2">
+        <button className="btn-secondary" disabled={busy === 'json'} onClick={exportJson} type="button">{busy === 'json' ? <Spinner /> : <Icon name="note" />}Download all data (JSON)</button>
+        <button className="btn-secondary" disabled={!workouts.length} onClick={exportCsv} type="button"><Icon name="layers" />Download workout sets (CSV)</button>
+      </div>
+      <p className="mt-3 text-xs text-muted">
+        JSON includes your profile, goal, plan, workouts, body weights, routines, custom exercises, and favorites.
+        The CSV has one row per set and opens in Excel or Google Sheets{workouts.length ? '' : ' (log a workout first)'}.
+      </p>
+    </Section>
+  );
+}
+
+const GENDER_OPTIONS = ['Woman', 'Man', 'Non-binary', 'Self-describe', 'Prefer not to say'];
+const ADDRESS_FIELDS = [
+  ['phone', 'Phone number', 'tel', 30, 'tel'],
+  ['addressLine1', 'Street address', 'address-line1', 160],
+  ['addressLine2', 'Apartment, suite, etc.', 'address-line2', 160],
+  ['city', 'City', 'address-level2', 100],
+  ['region', 'State / province / region', 'address-level1', 100],
+  ['postalCode', 'Postal code', 'postal-code', 24],
+  ['country', 'Country', 'country-name', 100],
+];
+
+/** Personal details, photo, and contact/address (originally the team's profile page). */
+function PersonalInfoSection() {
+  const { user, setUser, notify } = useApp();
+  const initialFields = () => ({
     name: user.name,
     email: user.email,
     age: user.age ?? '',
@@ -19,188 +249,233 @@ export default function ProfilePage({ user, onUserUpdated, onLogout }) {
     postalCode: user.postalCode || '',
     country: user.country || '',
   });
+  const [fields, setFields] = useState(initialFields);
   const [avatarDataUrl, setAvatarDataUrl] = useState(user.avatarDataUrl || '');
-  const [profileError, setProfileError] = useState('');
-  const [profileMessage, setProfileMessage] = useState('');
-  const [savingProfile, setSavingProfile] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [passwordError, setPasswordError] = useState('');
-  const [passwordMessage, setPasswordMessage] = useState('');
-  const [savingPassword, setSavingPassword] = useState(false);
-  const [logoutError, setLogoutError] = useState('');
-  const [signingOut, setSigningOut] = useState(false);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  function changeField(event) {
-    setFields((current) => ({ ...current, [event.target.name]: event.target.value }));
-  }
+  const change = (event) => setFields((current) => ({ ...current, [event.target.name]: event.target.value }));
 
-  function chooseAvatar(event) {
+  const chooseAvatar = (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    setProfileError('');
+    setError('');
     if (!file) return;
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      setProfileError('Choose a PNG, JPEG, or WebP image.');
-      return;
-    }
-    if (file.size > 512 * 1024) {
-      setProfileError('Your photo must be smaller than 512 KB.');
-      return;
-    }
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return setError('Choose a PNG, JPEG, or WebP image.');
+    if (file.size > 512 * 1024) return setError('Your photo must be smaller than 512 KB.');
     const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setAvatarDataUrl(reader.result);
-      else setProfileError('Could not read the selected photo.');
-    };
-    reader.onerror = () => setProfileError('Could not read the selected photo.');
+    reader.onload = () => (typeof reader.result === 'string' ? setAvatarDataUrl(reader.result) : setError('Could not read the selected photo.'));
+    reader.onerror = () => setError('Could not read the selected photo.');
     reader.readAsDataURL(file);
-  }
+    return undefined;
+  };
 
-  async function saveProfile(event) {
+  const submit = async (event) => {
     event.preventDefault();
-    setProfileError('');
-    setProfileMessage('');
-    setSavingProfile(true);
+    if (fields.name.trim().length < 2) return setError('Name must be at least 2 characters.');
+    if (fields.age !== '' && (!Number.isInteger(Number(fields.age)) || Number(fields.age) < 13 || Number(fields.age) > 120)) {
+      return setError('Age must be between 13 and 120, or left blank.');
+    }
+    setSaving(true);
+    setError('');
     try {
-      const result = await apiRequest('/auth/profile', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          ...fields,
-          age: fields.age === '' ? null : Number(fields.age),
-          gender: fields.gender || null,
-          avatarDataUrl: avatarDataUrl || null,
-        }),
+      const { user: saved } = await sendJson('/auth/profile', 'PATCH', {
+        ...fields,
+        name: fields.name.trim(),
+        email: fields.email.trim(),
+        age: fields.age === '' ? null : Number(fields.age),
+        gender: fields.gender || null,
+        avatarDataUrl: avatarDataUrl || null,
       });
-      onUserUpdated(result.user);
-      setProfileMessage('Your profile has been saved.');
+      setUser(saved);
+      notify('Profile saved.');
     } catch (requestError) {
-      setProfileError(requestError.message);
+      setError(requestError.message);
     } finally {
-      setSavingProfile(false);
+      setSaving(false);
     }
-  }
-
-  async function changePassword(event) {
-    event.preventDefault();
-    setPasswordError('');
-    setPasswordMessage('');
-    if (newPassword !== confirmPassword) {
-      setPasswordError('Your new passwords do not match.');
-      return;
-    }
-    setSavingPassword(true);
-    try {
-      const result = await apiRequest('/auth/password', {
-        method: 'PATCH',
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setPasswordMessage(result.message);
-    } catch (requestError) {
-      setPasswordError(requestError.message);
-    } finally {
-      setSavingPassword(false);
-    }
-  }
-
-  async function signOut() {
-    setLogoutError('');
-    setSigningOut(true);
-    try {
-      await onLogout();
-    } catch (requestError) {
-      setLogoutError(requestError.message);
-    } finally {
-      setSigningOut(false);
-    }
-  }
+    return undefined;
+  };
 
   return (
-    <div className="profile-page">
-      <form className="profile-card" onSubmit={saveProfile}>
-        <h2>Personal information</h2>
-        <p>Manage the details and photo associated with your account.</p>
-        <div className="profile-avatar-row">
-          <div className="profile-avatar">
-            {avatarDataUrl ? <img src={avatarDataUrl} alt="Your profile" /> : initials(fields.name)}
-          </div>
-          <div className="profile-avatar-actions">
-            <label>
-              Change photo
-              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseAvatar} />
+    <Section description="Your name and photo appear across the app. Contact and address details are optional." title="Personal information">
+      <form className="space-y-5" onSubmit={submit}>
+        <div className="flex flex-wrap items-center gap-4">
+          <Avatar className="h-16 w-16 text-xl" name={fields.name || user.name} src={avatarDataUrl} />
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="btn-secondary btn-sm cursor-pointer">
+              <Icon name="edit" />Change photo
+              <input accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={chooseAvatar} type="file" />
             </label>
-            {avatarDataUrl && (
-              <button type="button" onClick={() => setAvatarDataUrl('')}>Remove photo</button>
-            )}
-            <span className="muted">PNG, JPEG, or WebP · up to 512 KB</span>
+            {avatarDataUrl && <button className="btn-ghost btn-sm" onClick={() => setAvatarDataUrl('')} type="button">Remove photo</button>}
+            <span className="w-full text-xs text-muted">PNG, JPEG, or WebP · up to 512 KB</span>
           </div>
         </div>
-        <div className="profile-fields">
-          <label>Full name<input name="name" autoComplete="name" maxLength={100} minLength={2} onChange={changeField} required value={fields.name} /></label>
-          <label>Email address<input name="email" autoComplete="email" onChange={changeField} required type="email" value={fields.email} /></label>
-          <label>Age<input name="age" max={120} min={13} onChange={changeField} placeholder="Optional" type="number" value={fields.age} /></label>
-          <label>
-            Gender
-            <select name="gender" onChange={changeField} value={fields.gender}>
-              <option value="">Prefer not to say</option>
-              <option value="Woman">Woman</option>
-              <option value="Man">Man</option>
-              <option value="Non-binary">Non-binary</option>
-              <option value="Self-describe">Self-describe</option>
-              <option value="Prefer not to say">Prefer not to say</option>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Full name"><input autoComplete="name" className="input" maxLength={100} name="name" onChange={change} required value={fields.name} /></Field>
+          <Field label="Email"><input autoComplete="email" className="input" name="email" onChange={change} required type="email" value={fields.email} /></Field>
+          <Field label="Age"><input className="input" inputMode="numeric" max={120} min={13} name="age" onChange={change} placeholder="Optional" type="number" value={fields.age} /></Field>
+          <Field label="Gender">
+            <select className="input" name="gender" onChange={change} value={fields.gender}>
+              <option value="">Not specified</option>
+              {GENDER_OPTIONS.map((option) => <option key={option}>{option}</option>)}
             </select>
-          </label>
+          </Field>
         </div>
-        <h3 className="profile-subheading">Contact and address</h3>
-        <p className="profile-privacy-note">These details are optional and saved to your account.</p>
-        <div className="profile-fields">
-          <label>Phone number<input name="phone" autoComplete="tel" maxLength={30} onChange={changeField} placeholder="Optional" type="tel" value={fields.phone} /></label>
-          <label>Street address<input name="addressLine1" autoComplete="address-line1" maxLength={160} onChange={changeField} placeholder="Optional" value={fields.addressLine1} /></label>
-          <label>Apartment, suite, etc.<input name="addressLine2" autoComplete="address-line2" maxLength={160} onChange={changeField} placeholder="Optional" value={fields.addressLine2} /></label>
-          <label>City<input name="city" autoComplete="address-level2" maxLength={100} onChange={changeField} placeholder="Optional" value={fields.city} /></label>
-          <label>State / province / region<input name="region" autoComplete="address-level1" maxLength={100} onChange={changeField} placeholder="Optional" value={fields.region} /></label>
-          <label>Postal code<input name="postalCode" autoComplete="postal-code" maxLength={24} onChange={changeField} placeholder="Optional" value={fields.postalCode} /></label>
-          <label>Country<input name="country" autoComplete="country-name" maxLength={100} onChange={changeField} placeholder="Optional" value={fields.country} /></label>
-        </div>
-        {profileError && <p className="profile-form-message error" role="alert">{profileError}</p>}
-        {profileMessage && <p className="profile-form-message success" role="status">{profileMessage}</p>}
-        <div className="profile-actions">
-          <button className="primary-button" disabled={savingProfile} type="submit">
-            {savingProfile ? 'Saving…' : 'Save changes'}
-          </button>
-        </div>
-      </form>
-
-      <section className="profile-card">
-        <h2>Change password</h2>
-        <p>Use your current password to set a new one for this account.</p>
-        <form className="profile-password-form" onSubmit={changePassword}>
-          <div className="profile-fields">
-            <label>Current password<input autoComplete="current-password" onChange={(event) => setCurrentPassword(event.target.value)} required type="password" value={currentPassword} /></label>
-            <label>New password<input autoComplete="new-password" minLength={8} onChange={(event) => setNewPassword(event.target.value)} required type="password" value={newPassword} /></label>
-            <label>Confirm new password<input autoComplete="new-password" onChange={(event) => setConfirmPassword(event.target.value)} required type="password" value={confirmPassword} /></label>
+        <div>
+          <p className="mb-3 text-sm font-semibold">Contact and address</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {ADDRESS_FIELDS.map(([name, label, autoComplete, maxLength, type]) => (
+              <Field key={name} label={label}>
+                <input autoComplete={autoComplete} className="input" maxLength={maxLength} name={name} onChange={change} placeholder="Optional" type={type || 'text'} value={fields[name]} />
+              </Field>
+            ))}
           </div>
-          {passwordError && <p className="profile-form-message error" role="alert">{passwordError}</p>}
-          {passwordMessage && <p className="profile-form-message success" role="status">{passwordMessage}</p>}
-          <div className="profile-actions">
-            <button className="primary-button" disabled={savingPassword} type="submit">
-              {savingPassword ? 'Updating…' : 'Update password'}
-            </button>
+        </div>
+        <ErrorAlert message={error} />
+        <button className="btn-primary" disabled={saving} type="submit">{saving && <Spinner />}Save profile</button>
+      </form>
+    </Section>
+  );
+}
+
+function ProfileScreen() {
+  const { user, units, fitnessProfile, navigate, signOut, notify } = useApp();
+  const { saving, error, save } = useSaver();
+  const [fitness, setFitness] = useState({
+    heightCm: user.heightCm ?? '',
+    targetWeight: user.targetWeightKg ? String(roundWeight(kgToUnit(user.targetWeightKg, units))) : '',
+    weeklyMinutesGoal: String(user.weeklyMinutesGoal),
+  });
+  const [password, setPassword] = useState({ currentPassword: '', newPassword: '', confirm: '' });
+  const [passwordState, setPasswordState] = useState({ busy: false, error: '' });
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteState, setDeleteState] = useState({ busy: false, error: '' });
+  const profile = normalizeFitnessProfile(fitnessProfile);
+
+  const saveFitness = async (event) => {
+    event.preventDefault();
+    const minutes = Number(fitness.weeklyMinutesGoal);
+    const height = fitness.heightCm === '' ? null : Number(fitness.heightCm);
+    const target = fitness.targetWeight === '' ? null : unitToKg(fitness.targetWeight.replace(',', '.'), units);
+    await save('fitness', {
+      weeklyMinutesGoal: Number.isFinite(minutes) ? Math.round(minutes) : minutes,
+      heightCm: height,
+      targetWeightKg: target === null ? null : Math.round(target * 10) / 10,
+    }, 'Fitness info saved.');
+  };
+
+  const changePassword = async (event) => {
+    event.preventDefault();
+    if (password.newPassword.length < 8) return setPasswordState({ busy: false, error: 'New password must be at least 8 characters.' });
+    if (password.newPassword !== password.confirm) return setPasswordState({ busy: false, error: 'New passwords don’t match.' });
+    setPasswordState({ busy: true, error: '' });
+    try {
+      await sendJson('/auth/password', 'PATCH', { currentPassword: password.currentPassword, newPassword: password.newPassword });
+      setPassword({ currentPassword: '', newPassword: '', confirm: '' });
+      setPasswordState({ busy: false, error: '' });
+      notify('Password changed. Other devices were signed out.');
+    } catch (requestError) {
+      setPasswordState({ busy: false, error: requestError.message });
+    }
+  };
+
+  const deleteAccount = async () => {
+    setDeleteState({ busy: true, error: '' });
+    try {
+      await sendJson('/auth/account', 'DELETE', { password: deletePassword });
+      try { window.localStorage.removeItem(`form.activeWorkout.${user.id}`); } catch { /* ignore */ }
+      window.location.assign('/login');
+    } catch (requestError) {
+      setDeleteState({ busy: false, error: requestError.message });
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <PageHeader description="Manage your account, fitness details, and app preferences." eyebrow="Profile" title="Profile & settings" />
+
+      <section className="card flex flex-col items-start gap-4 p-5 sm:flex-row sm:items-center sm:p-6">
+        <Avatar className="h-16 w-16 text-xl" name={user.name} src={user.avatarDataUrl} />
+        <div className="flex-1">
+          <h2 className="text-xl font-bold">{user.name}</h2>
+          <p className="text-sm text-muted">{user.email} · Member since {formatDate(user.createdAt?.replace(' ', 'T') + 'Z', { month: 'long', year: 'numeric' })}</p>
+        </div>
+        {profile && <button className="btn-secondary" onClick={() => navigate('/goals')} type="button"><Icon name="target" />{profile.goal === 'Improve Endurance' ? 'Improve Fitness' : profile.goal} · {profile.days.replace(' per week', '/wk')}</button>}
+      </section>
+
+      <PersonalInfoSection />
+
+      <Section description="Used for goals and progress. Goal, training days, and experience live in your plan settings." title="Fitness info">
+        <form className="grid gap-4 sm:grid-cols-3" onSubmit={saveFitness}>
+          <Field hint="50–260 cm" label="Height (cm)"><input className="input" inputMode="decimal" onChange={(event) => setFitness({ ...fitness, heightCm: event.target.value })} placeholder="175" value={fitness.heightCm} /></Field>
+          <Field label={`Target weight (${units})`}><input className="input" inputMode="decimal" onChange={(event) => setFitness({ ...fitness, targetWeight: event.target.value })} placeholder="Optional" value={fitness.targetWeight} /></Field>
+          <Field hint="WHO suggests 150+ min a week" label="Weekly active minutes goal"><input className="input" inputMode="numeric" onChange={(event) => setFitness({ ...fitness, weeklyMinutesGoal: event.target.value })} value={fitness.weeklyMinutesGoal} /></Field>
+          <div className="sm:col-span-3">
+            <ErrorAlert className="mb-3" message={error.fitness} />
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-primary" disabled={saving === 'fitness'} type="submit">{saving === 'fitness' && <Spinner />}Save fitness info</button>
+              <button className="btn-secondary" onClick={() => navigate('/goals')} type="button">Change goal & training days</button>
+            </div>
           </div>
         </form>
+      </Section>
+
+      <BodyWeightSection />
+
+      <MeasurementsSection />
+
+      <Section description="Choose how weights are shown and the look of the app." title="Preferences">
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><p className="text-sm font-semibold">Weight units</p><p className="text-xs text-muted">Stored safely in kg; shown in your choice.</p></div>
+            <Segmented label="Weight units" onChange={(value) => save('units', { units: value }, `Units set to ${value}.`)} options={[{ value: 'kg', label: 'Kilograms' }, { value: 'lb', label: 'Pounds' }]} value={user.units} />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><p className="text-sm font-semibold">Theme</p><p className="text-xs text-muted">System follows your device setting.</p></div>
+            <Segmented label="Theme" onChange={(value) => save('theme', { theme: value }, 'Theme updated.')} options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} value={user.theme} />
+          </div>
+          <ErrorAlert message={error.units || error.theme} />
+        </div>
+      </Section>
+
+      <Section description="Changing your password signs out your other sessions." title="Security">
+        <form className="grid gap-4 sm:grid-cols-3" onSubmit={changePassword}>
+          <Field label="Current password"><input autoComplete="current-password" className="input" onChange={(event) => setPassword({ ...password, currentPassword: event.target.value })} required type="password" value={password.currentPassword} /></Field>
+          <Field label="New password"><input autoComplete="new-password" className="input" minLength={8} onChange={(event) => setPassword({ ...password, newPassword: event.target.value })} required type="password" value={password.newPassword} /></Field>
+          <Field label="Confirm new password"><input autoComplete="new-password" className="input" onChange={(event) => setPassword({ ...password, confirm: event.target.value })} required type="password" value={password.confirm} /></Field>
+          <div className="sm:col-span-3">
+            <ErrorAlert className="mb-3" message={passwordState.error} />
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-primary" disabled={passwordState.busy || !password.currentPassword || !password.newPassword} type="submit">{passwordState.busy && <Spinner />}Change password</button>
+              <button className="btn-secondary" onClick={signOut} type="button"><Icon name="logout" />Sign out</button>
+            </div>
+          </div>
+        </form>
+      </Section>
+
+      <DataExportSection />
+
+      <section className="rounded-2xl border border-danger/30 bg-danger/5 p-5 sm:p-6">
+        <h2 className="font-semibold text-danger">Delete account</h2>
+        <p className="mt-1 text-sm text-muted">Permanently removes your account, workouts, plan, body weights, and custom exercises. This can’t be undone.</p>
+        <button className="btn-danger mt-4" onClick={() => { setDeleteOpen(true); setDeletePassword(''); setDeleteState({ busy: false, error: '' }); }} type="button">Delete my account</button>
       </section>
 
-      <section className="profile-card profile-signout">
-        <div><h2>Sign out</h2><p>Sign out of your account on this device.</p></div>
-        {logoutError && <p className="profile-form-message error" role="alert">{logoutError}</p>}
-        <button className="profile-signout-button" disabled={signingOut} onClick={signOut} type="button">
-          {signingOut ? 'Signing out…' : 'Sign out'}
-        </button>
-      </section>
+      <Modal
+        footer={<><button className="btn-secondary" disabled={deleteState.busy} onClick={() => setDeleteOpen(false)} type="button">Cancel</button><button className="btn-danger" disabled={deleteState.busy || !deletePassword} onClick={deleteAccount} type="button">{deleteState.busy && <Spinner />}Delete forever</button></>}
+        onClose={deleteState.busy ? undefined : () => setDeleteOpen(false)}
+        open={deleteOpen}
+        size="sm"
+        title="Delete your account?"
+      >
+        <p className="mb-4 text-sm text-muted">All of your data will be permanently deleted. Enter your password to confirm.</p>
+        <Field label="Password"><input autoComplete="current-password" className="input" onChange={(event) => setDeletePassword(event.target.value)} type="password" value={deletePassword} /></Field>
+        <ErrorAlert className="mt-3" message={deleteState.error} />
+      </Modal>
     </div>
   );
 }
+
+export default ProfileScreen;

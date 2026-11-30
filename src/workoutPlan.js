@@ -9,6 +9,18 @@ export const FITNESS_GOALS = [
 
 export const EXPERIENCE_LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
 
+export const TRAINING_SPLITS = [
+  { value: 'auto', label: 'Recommended', description: 'Chosen for your goal and training days' },
+  { value: 'full-body', label: 'Full Body', description: 'Every session trains the whole body' },
+  { value: 'upper-lower', label: 'Upper / Lower', description: 'Alternate upper-body and lower-body days' },
+  { value: 'ppl', label: 'Push / Pull / Legs', description: 'Rotate pushing, pulling, and leg days' },
+];
+
+const SPLIT_VALUES = TRAINING_SPLITS.map((split) => split.value);
+
+/** Goals whose sessions are built from a strength split (others use goal-specific sessions). */
+export const SPLIT_GOALS = ['Build Strength', 'Build Muscle', 'Lose Weight'];
+
 export const TRAINING_DAYS = {
   2: ['Monday', 'Thursday'],
   3: ['Monday', 'Wednesday', 'Friday'],
@@ -46,7 +58,18 @@ export function normalizeFitnessProfile(profile) {
     goal: legacyGoalNames[profile.goal] || profile.goal,
     days: `${days} days per week`,
     experience: legacyExperienceNames[profile.experience] || profile.experience,
+    split: SPLIT_VALUES.includes(profile.split) ? profile.split : 'auto',
   };
+}
+
+/** True when a saved plan was generated from the same preferences as the current profile. */
+export function planMatchesProfile(plan, profile) {
+  const normalized = normalizeFitnessProfile(profile);
+  if (!plan || !normalized) return false;
+  return plan.profile.goal === normalized.goal
+    && plan.profile.days === normalized.days
+    && plan.profile.experience === normalized.experience
+    && (plan.profile.split || 'auto') === normalized.split;
 }
 
 export function getTrainingDays(days) {
@@ -94,6 +117,7 @@ export function createPlannedExercise(exercise, experience, role = 'workout') {
     secondaryMuscles: exercise.secondaryMuscles || [],
     instructions: exercise.instructions,
     overview: exercise.overview || '',
+    images: Array.isArray(exercise.images) ? exercise.images.filter((item) => typeof item === 'string').slice(0, 2) : [],
     ...getExercisePrescription(exercise, experience, role),
   };
 }
@@ -136,8 +160,11 @@ export function getExercisePrescription(exercise, experience, role = 'workout') 
 function muscleGroup(exercise) {
   const muscles = exercise.primaryMuscles.join(' ').toLowerCase();
   if (/rectus abdominis|obliques|transverse abdominis/.test(muscles)) return 'core';
+  // Rear-delt work (flyes, pull-aparts) is a pulling movement even though it hits a deltoid.
+  if (/deltoid posterior/.test(muscles) && !/pectoralis|deltoid anterior|triceps/.test(muscles)) return 'pull';
   if (/pectoralis|deltoid|triceps|serratus/.test(muscles)) return 'push';
-  if (/latissimus|trapezius|rhomboids|biceps|brachialis|forearm/.test(muscles)) return 'pull';
+  // "biceps femoris" is a hamstring, not an arm muscle.
+  if (/latissimus|trapezius|rhomboids|biceps(?! femoris)|brachialis|forearm/.test(muscles)) return 'pull';
   if (/femoris|hamstring|glute|calf|soleus|tibialis|adductor|abductor|iliopsoas/.test(muscles)) return 'legs';
   return 'other';
 }
@@ -168,7 +195,27 @@ export function exerciseMatchesFocus(exercise, title) {
   return true;
 }
 
-function makeSessionTemplates(goal, days) {
+function splitTemplates(split, days) {
+  const labels = { full: 'Full Body', upper: 'Upper', lower: 'Lower', push: 'Push', pull: 'Pull', legs: 'Legs' };
+  const pattern = split === 'full-body'
+    ? ['full']
+    : split === 'upper-lower' ? ['upper', 'lower'] : ['push', 'pull', 'legs'];
+  const counts = {};
+  return days.map((day, index) => {
+    const group = pattern[index % pattern.length];
+    counts[group] = (counts[group] || 0) + 1;
+    const repeats = days.length > pattern.length;
+    return {
+      day,
+      focus: `${labels[group]}${repeats || group === 'full' ? ` ${String.fromCharCode(64 + counts[group])}` : ''}`,
+      group,
+    };
+  });
+}
+
+function makeSessionTemplates(goal, days, chosenSplit = 'auto') {
+  if (chosenSplit !== 'auto' && SPLIT_GOALS.includes(goal)) return splitTemplates(chosenSplit, days);
+
   if (goal === 'Get Abs') {
     const focuses = ['Core stability', 'Core strength', 'Core control', 'Rotational core', 'Core endurance', 'Core integration'];
     return days.map((day, index) => ({
@@ -265,7 +312,7 @@ export function createWorkoutPlan(profile, { exercises, warmups, cooldowns, gene
   }
 
   const days = getTrainingDays(normalizedProfile.days);
-  const templates = makeSessionTemplates(normalizedProfile.goal, days);
+  const templates = makeSessionTemplates(normalizedProfile.goal, days, normalizedProfile.split);
   const usedExerciseIds = new Set();
   const usedExerciseNames = new Set();
   const sessions = templates.map((template, index) => {

@@ -1,11 +1,20 @@
 export async function apiRequest(path, options = {}) {
-  const response = await fetch(`/api${path}`, {
-    ...options,
-    headers: {
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      ...options.headers,
-    },
-  });
+  let response;
+  try {
+    response = await fetch(`/api${path}`, {
+      credentials: 'same-origin',
+      ...options,
+      headers: {
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        'X-Requested-With': 'fetch',
+        ...options.headers,
+      },
+    });
+  } catch {
+    const error = new Error('Could not reach the server. Check that the app is running and try again.');
+    error.status = 0;
+    throw error;
+  }
 
   if (!response.ok) {
     const body = await response.json().catch(() => null);
@@ -21,11 +30,18 @@ export async function apiRequest(path, options = {}) {
     error.docsUrl = apiError?.docs_url;
     error.details = apiError?.details;
     error.retryAfter = response.headers.get('retry-after');
+    if (response.status === 401 && !path.startsWith('/auth/')) {
+      window.dispatchEvent(new CustomEvent('auth:expired'));
+    }
     throw error;
   }
 
   if (response.status === 204) return null;
   return response.json();
+}
+
+export function sendJson(path, method, body) {
+  return apiRequest(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
 export async function exerciseApiRequest(path, options) {
