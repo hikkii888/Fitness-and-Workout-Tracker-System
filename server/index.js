@@ -4,10 +4,17 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  assignAdminWorkoutPlan,
   database,
   claimLegacyData,
+  getAdminClientProgress,
+  getAdminExercise,
+  getAdminOverview,
   getProgressBalance,
   getProgressStats,
+  listAdminClients,
+  listAdminExercises,
+  listAdminWorkoutPlanTemplates,
   listExercises,
   listWorkouts,
 } from './database.js';
@@ -20,6 +27,9 @@ const sessionCookieName = 'fitness_session';
 const sessionDurationSeconds = 30 * 24 * 60 * 60;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const genderOptions = new Set(['Woman', 'Man', 'Non-binary', 'Self-describe', 'Prefer not to say']);
+const adminExerciseMuscleGroups = new Set(['Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio']);
+const adminExerciseEquipment = new Set(['Bodyweight', 'Dumbbells', 'Barbell', 'Machine']);
+const adminExerciseLevels = new Set(['Beginner', 'Intermediate', 'Advanced']);
 app.use(express.json({ limit: '800kb' }));
 
 function isNonEmptyString(value, maxLength = 100) {
@@ -50,12 +60,15 @@ function hashPassword(password, salt) {
   return scryptSync(password, salt, 64).toString('hex');
 }
 
-function isAdminEmail(email) {
-  const adminEmails = (process.env.ADMIN_EMAILS || '')
+function configuredAdminEmails() {
+  return (process.env.ADMIN_EMAILS || '')
     .split(',')
     .map((adminEmail) => adminEmail.trim().toLowerCase())
     .filter(Boolean);
-  return adminEmails.includes(email.toLowerCase());
+}
+
+function isAdminEmail(email) {
+  return configuredAdminEmails().includes(email.toLowerCase());
 }
 
 function publicUser(user) {
@@ -139,12 +152,55 @@ function requireAuth(request, response, next) {
 }
 
 function requireAdmin(request, response, next) {
-  return requireAuth(request, response, () => {
+  const checkAdmin = () => {
     if (!isAdminEmail(request.user.email)) {
       return response.status(403).json({ error: 'Admin access is required.' });
     }
     return next();
-  });
+  };
+  if (request.user) return checkAdmin();
+  return requireAuth(request, response, checkAdmin);
+}
+
+function normalizeAdminExercise(body) {
+  const {
+    name,
+    targetMuscleGroup,
+    equipment,
+    difficulty,
+    mediaUrl = '',
+    formCues,
+  } = body ?? {};
+  if (!isNonEmptyString(name)
+    || !adminExerciseMuscleGroups.has(targetMuscleGroup)
+    || !adminExerciseEquipment.has(equipment)
+    || !adminExerciseLevels.has(difficulty)
+    || !isNonEmptyString(formCues, 1000)
+    || typeof mediaUrl !== 'string'
+    || mediaUrl.trim().length > 2000) {
+    return null;
+  }
+  const trimmedMediaUrl = mediaUrl.trim();
+  if (trimmedMediaUrl) {
+    try {
+      const parsedUrl = new URL(trimmedMediaUrl);
+      if (!['http:', 'https:'].includes(parsedUrl.protocol)) return null;
+    } catch {
+      return null;
+    }
+  }
+  const category = ['Chest', 'Back', 'Shoulders', 'Arms'].includes(targetMuscleGroup)
+    ? 'Upper body'
+    : targetMuscleGroup === 'Legs' ? 'Lower body' : targetMuscleGroup;
+  return {
+    name: name.trim(),
+    targetMuscleGroup,
+    equipment,
+    difficulty,
+    mediaUrl: trimmedMediaUrl,
+    formCues: formCues.trim(),
+    category,
+  };
 }
 
 function isValidPlanExercise(exercise, roles) {
@@ -264,14 +320,7 @@ app.get('/api/health', (_request, response) => {
 });
 
 app.get('/api/admin/overview', requireAdmin, (_request, response) => {
-  const totals = database.prepare(`
-    SELECT
-      (SELECT COUNT(*) FROM users) AS users,
-      (SELECT COUNT(*) FROM workout_sessions) AS workouts,
-      (SELECT COUNT(*) FROM exercises) AS exercises,
-      (SELECT COUNT(*) FROM workout_sessions WHERE date >= date('now', '-6 days')) AS workoutsLast7Days
-  `).get();
-  response.json(totals);
+  response.json(getAdminOverview(configuredAdminEmails()));
 });
 
 function startSession(response, userId) {
@@ -447,6 +496,121 @@ app.patch('/api/auth/password', requireAuth, (request, response) => {
 });
 
 app.use('/api', requireAuth);
+
+app.get('/api/admin/exercises', requireAdmin, (_request, response) => {
+  response.json(listAdminExercises());
+});
+
+app.post('/api/admin/exercises', requireAdmin, (request, response) => {
+  const exercise = normalizeAdminExercise(request.body);
+  if (!exercise) {
+    return response.status(400).json({
+      error: 'Provide a valid exercise name, target muscle group, equipment, difficulty, media URL, and form cues.',
+    });
+  }
+  const slug = exercise.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+  const exerciseId = `admin-${slug || 'exercise'}-${randomBytes(4).toString('hex')}`;
+  try {
+    database.prepare(`
+      INSERT INTO exercises (
+        id, name, category, level, sets, reps, instruction, equipment,
+        target_muscle_group, media_url, owner_id
+      )
+      VALUES (?, ?, ?, ?, 3, '10 reps', ?, ?, ?, ?, NULL)
+    `).run(
+      exerciseId,
+      exercise.name,
+      exercise.category,
+      exercise.difficulty,
+      exercise.formCues,
+      exercise.equipment,
+      exercise.targetMuscleGroup,
+      exercise.mediaUrl,
+    );
+    return response.status(201).json(getAdminExercise(exerciseId));
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return response.status(409).json({ error: 'An exercise with that name already exists.' });
+    }
+    throw error;
+  }
+});
+
+app.put('/api/admin/exercises/:exerciseId', requireAdmin, (request, response) => {
+  const exercise = normalizeAdminExercise(request.body);
+  if (!exercise) {
+    return response.status(400).json({
+      error: 'Provide a valid exercise name, target muscle group, equipment, difficulty, media URL, and form cues.',
+    });
+  }
+  try {
+    const result = database.prepare(`
+      UPDATE exercises
+      SET name = ?, category = ?, level = ?, instruction = ?, equipment = ?,
+        target_muscle_group = ?, media_url = ?
+      WHERE id = ? AND owner_id IS NULL
+    `).run(
+      exercise.name,
+      exercise.category,
+      exercise.difficulty,
+      exercise.formCues,
+      exercise.equipment,
+      exercise.targetMuscleGroup,
+      exercise.mediaUrl,
+      request.params.exerciseId,
+    );
+    if (!result.changes) return notFound(response, 'Exercise not found.');
+    return response.json(getAdminExercise(request.params.exerciseId));
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return response.status(409).json({ error: 'An exercise with that name already exists.' });
+    }
+    throw error;
+  }
+});
+
+app.delete('/api/admin/exercises/:exerciseId', requireAdmin, (request, response) => {
+  const result = database.prepare('DELETE FROM exercises WHERE id = ? AND owner_id IS NULL')
+    .run(request.params.exerciseId);
+  if (!result.changes) return notFound(response, 'Exercise not found.');
+  return response.status(204).end();
+});
+
+app.get('/api/admin/plans', requireAdmin, (_request, response) => {
+  response.json(listAdminWorkoutPlanTemplates());
+});
+
+app.get('/api/admin/clients', requireAdmin, (_request, response) => {
+  response.json(listAdminClients(configuredAdminEmails()));
+});
+
+app.get('/api/admin/clients/:id/progress', requireAdmin, (request, response) => {
+  const userId = Number(request.params.id);
+  if (!Number.isInteger(userId) || userId < 1) {
+    return response.status(400).json({ error: 'Client id must be a positive integer.' });
+  }
+  const progress = getAdminClientProgress(userId, configuredAdminEmails());
+  if (!progress) return notFound(response, 'Client not found.');
+  return response.json(progress);
+});
+
+app.put('/api/admin/clients/:id/plan', requireAdmin, (request, response) => {
+  const userId = Number(request.params.id);
+  const { templateId } = request.body ?? {};
+  if (!Number.isInteger(userId) || userId < 1 || !isNonEmptyString(templateId, 100)) {
+    return response.status(400).json({ error: 'Provide a valid client id and workout plan template.' });
+  }
+  const client = database.prepare('SELECT email FROM users WHERE id = ?').get(userId);
+  if (!client || isAdminEmail(client.email)) return notFound(response, 'Client not found.');
+
+  const result = assignAdminWorkoutPlan(userId, templateId.trim(), request.user.id);
+  if (result.error === 'Workout plan template not found.') {
+    return notFound(response, result.error);
+  }
+  if (result.error) return notFound(response, result.error);
+  const updatedClient = listAdminClients(configuredAdminEmails()).find((item) => item.id === userId);
+  return response.json(updatedClient);
+});
 
 app.get('/api/fitness-goal', (request, response) => {
   const profile = database.prepare(`
