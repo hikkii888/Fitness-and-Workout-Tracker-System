@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../api';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 
 const muscleGroups = ['Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio'];
 const equipmentOptions = ['Bodyweight', 'Dumbbells', 'Barbell', 'Machine'];

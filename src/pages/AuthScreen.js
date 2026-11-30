@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { apiRequest } from '../api';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 
 export default function AuthScreen({ mode, onModeChange, onAuthenticated }) {
   const isSignup = mode === 'signup';

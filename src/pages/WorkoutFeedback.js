@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 
 const difficultyOptions = [
   { value: 'too-easy', number: '01', title: 'Too easy', description: 'I could do much more' },

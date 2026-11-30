@@ -658,3 +658,149 @@ test('accounts persist profile details and keep workout data private', async () 
   assert.equal(secondLogout.status, 204);
   assert.match(secondLogout.headers.get('set-cookie'), /Max-Age=0/);
 });
+
+test('search filters fitness data and notification preferences and achievements are user-scoped', async () => {
+  const anonymousSearch = await globalThis.fetch(`${apiUrl}/search?q=chest`);
+  assert.equal(anonymousSearch.status, 401);
+  const anonymousNotifications = await globalThis.fetch(`${apiUrl}/notifications`);
+  assert.equal(anonymousNotifications.status, 401);
+
+  const initialNotifications = await fetch(`${apiUrl}/notifications?timeZone=Asia%2FManila`);
+  assert.equal(initialNotifications.status, 200);
+  const initialNotificationData = await initialNotifications.json();
+  assert.equal(initialNotificationData.preferences.timeZone, 'Asia/Manila');
+  assert.equal(initialNotificationData.preferences.hydrationEnabled, false);
+
+  const savedPreferences = await fetch(`${apiUrl}/notifications/preferences`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      missedWorkoutTime: '18:30',
+      streakReminderTime: '21:15',
+      hydrationEnabled: true,
+      hydrationIntervalHours: 3,
+      timeZone: 'Asia/Manila',
+    }),
+  });
+  assert.equal(savedPreferences.status, 200);
+  assert.equal((await savedPreferences.json()).hydrationIntervalHours, 3);
+
+  const invalidPreferences = await fetch(`${apiUrl}/notifications/preferences`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      missedWorkoutTime: '25:61',
+      streakReminderTime: '21:15',
+      hydrationEnabled: true,
+      hydrationIntervalHours: 3,
+      timeZone: 'Asia/Manila',
+    }),
+  });
+  assert.equal(invalidPreferences.status, 400);
+
+  const muscleSearch = await fetch(`${apiUrl}/search?q=chest`);
+  const muscleResults = await muscleSearch.json();
+  assert.ok(muscleResults.exercises.some((exercise) => exercise.name === 'Incline Push-up'));
+  const popularResults = await fetch(`${apiUrl}/search`).then((response) => response.json());
+  assert.equal(popularResults.popularExercises.length, 6);
+
+  const privateExercise = await fetch(`${apiUrl}/exercises`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: 'api-search-private-exercise',
+      name: 'Private Search Exercise',
+      category: 'Lower body',
+      level: 'Beginner',
+      sets: 3,
+      reps: '10 reps',
+      instruction: 'Move with control.',
+    }),
+  });
+  assert.equal(privateExercise.status, 201);
+  const privateSearch = await fetch(`${apiUrl}/search?q=private%20search`).then((response) => response.json());
+  assert.ok(privateSearch.exercises.some((exercise) => exercise.name === 'Private Search Exercise'));
+
+  const savedWorkout = await fetch(`${apiUrl}/workouts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Search Fixture Workout', duration: 25, exercises: [] }),
+  });
+  assert.equal(savedWorkout.status, 201);
+  const workoutSearch = await fetch(`${apiUrl}/search?q=search%20fixture`).then((response) => response.json());
+  assert.ok(workoutSearch.workouts.some((workout) => workout.name === 'Search Fixture Workout'));
+
+  const privateAccount = await globalThis.fetch(`${apiUrl}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Search Privacy User',
+      email: 'search-privacy@example.com',
+      password: 'strong-test-password',
+    }),
+  });
+  const privateCookie = privateAccount.headers.get('set-cookie').split(';')[0];
+  const privateUserSearch = await globalThis.fetch(`${apiUrl}/search?q=private%20search`, {
+    headers: { Cookie: privateCookie },
+  }).then((response) => response.json());
+  assert.equal(privateUserSearch.exercises.some((exercise) => exercise.name === 'Private Search Exercise'), false);
+  const privateUserNotifications = await globalThis.fetch(`${apiUrl}/notifications`, {
+    headers: { Cookie: privateCookie },
+  }).then((response) => response.json());
+  assert.equal(privateUserNotifications.unreadCount, 0);
+
+  const achievementAccount = await globalThis.fetch(`${apiUrl}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Weekly Goal User',
+      email: 'weekly-goal@example.com',
+      password: 'strong-test-password',
+    }),
+  });
+  const achievementCookie = achievementAccount.headers.get('set-cookie').split(';')[0];
+  const goalProfile = await globalThis.fetch(`${apiUrl}/fitness-goal`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: achievementCookie },
+    body: JSON.stringify({ goal: 'Build Strength', days: '2 days per week', experience: 'Beginner' }),
+  });
+  assert.equal(goalProfile.status, 200);
+
+  const currentDate = new Date();
+  const weekStart = new Date(Date.UTC(
+    currentDate.getUTCFullYear(),
+    currentDate.getUTCMonth(),
+    currentDate.getUTCDate() - ((currentDate.getUTCDay() + 6) % 7),
+  ));
+  for (let offset = 0; offset < 2; offset += 1) {
+    const workoutDate = new Date(weekStart);
+    workoutDate.setUTCDate(weekStart.getUTCDate() + offset);
+    const workoutResponse = await globalThis.fetch(`${apiUrl}/workouts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: achievementCookie },
+      body: JSON.stringify({
+        name: `Goal Workout ${offset + 1}`,
+        date: workoutDate.toISOString().slice(0, 10),
+        duration: 20,
+        exercises: [],
+      }),
+    });
+    assert.equal(workoutResponse.status, 201);
+  }
+  const achievementNotifications = await globalThis.fetch(`${apiUrl}/notifications`, {
+    headers: { Cookie: achievementCookie },
+  }).then((response) => response.json());
+  assert.equal(achievementNotifications.unreadCount, 1);
+  assert.equal(achievementNotifications.notifications[0].type, 'achievement');
+
+  const markedRead = await globalThis.fetch(
+    `${apiUrl}/notifications/${achievementNotifications.notifications[0].id}/read`,
+    { method: 'PATCH', headers: { Cookie: achievementCookie } },
+  );
+  assert.equal(markedRead.status, 204);
+  const readAll = await globalThis.fetch(`${apiUrl}/notifications/read-all`, {
+    method: 'POST',
+    headers: { Cookie: achievementCookie },
+  });
+  assert.equal(readAll.status, 204);
+});

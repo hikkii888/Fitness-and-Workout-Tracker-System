@@ -35,6 +35,31 @@ database.exec(`
     expires_at INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS notification_preferences (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    missed_workout_time TEXT NOT NULL DEFAULT '18:00',
+    streak_reminder_time TEXT NOT NULL DEFAULT '21:00',
+    hydration_enabled INTEGER NOT NULL DEFAULT 0 CHECK (hydration_enabled IN (0, 1)),
+    hydration_interval_hours INTEGER NOT NULL DEFAULT 2 CHECK (hydration_interval_hours IN (1, 2, 3, 4, 6)),
+    time_zone TEXT NOT NULL DEFAULT 'UTC',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    read_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, dedupe_key)
+  );
+
+  CREATE INDEX IF NOT EXISTS notifications_user_created_idx
+    ON notifications(user_id, created_at DESC);
+
   CREATE TABLE IF NOT EXISTS exercises (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
@@ -473,6 +498,105 @@ export function listWorkouts(userId) {
     feltPain: Boolean(row.felt_pain),
     exercises: JSON.parse(row.exercises_json),
   }));
+}
+
+export function searchFitnessData(userId, searchTerm) {
+  const query = typeof searchTerm === 'string' ? searchTerm.trim().slice(0, 100).toLowerCase() : '';
+  const visibleExercises = database.prepare(`
+    SELECT e.id, e.name, e.category, e.level, e.equipment,
+      e.target_muscle_group AS targetMuscleGroup
+    FROM exercises e
+    WHERE (e.owner_id IS NULL OR e.owner_id = ?)
+      AND (
+        instr(lower(e.name), ?) > 0
+        OR instr(lower(e.category), ?) > 0
+        OR instr(lower(e.level), ?) > 0
+        OR instr(lower(e.equipment), ?) > 0
+        OR instr(lower(e.target_muscle_group), ?) > 0
+      )
+    ORDER BY
+      CASE WHEN instr(lower(e.name), ?) = 1 THEN 0 ELSE 1 END,
+      e.name COLLATE NOCASE
+    LIMIT 8
+  `);
+  const popularExercises = database.prepare(`
+    SELECT e.id, e.name, e.category, e.level, e.equipment,
+      e.target_muscle_group AS targetMuscleGroup,
+      (
+        SELECT COUNT(*) FROM user_favorite_exercises favorites
+        WHERE favorites.exercise_id = e.id
+      ) + (
+        SELECT COUNT(*) FROM user_plan_exercises planned
+        WHERE planned.exercise_id = e.id
+      ) AS popularity
+    FROM exercises e
+    WHERE e.owner_id IS NULL OR e.owner_id = ?
+    ORDER BY popularity DESC, e.name COLLATE NOCASE
+    LIMIT 6
+  `);
+  const exercises = query
+    ? visibleExercises.all(userId, query, query, query, query, query, query)
+    : [];
+  const popular = popularExercises.all(userId);
+
+  if (!query) {
+    return { exercises: [], workouts: [], popularExercises: popular };
+  }
+
+  const savedWorkouts = database.prepare(`
+    SELECT s.id, s.name, s.date, s.duration,
+      COALESCE(MAX(CASE
+        WHEN instr(lower(COALESCE(se.exercise_name, '')), ?) > 0 THEN se.exercise_name
+        ELSE ''
+      END), '') AS matchingExercise
+    FROM workout_sessions s
+    LEFT JOIN session_exercises se ON se.session_id = s.id
+    WHERE s.user_id = ?
+      AND (
+        instr(lower(s.name), ?) > 0
+        OR instr(lower(COALESCE(se.exercise_name, '')), ?) > 0
+      )
+    GROUP BY s.id
+    ORDER BY s.date DESC, s.id DESC
+    LIMIT 6
+  `).all(query, userId, query, query).map((workout) => ({
+    id: `history:${workout.id}`,
+    name: workout.name,
+    subtitle: [
+      workout.date.slice(0, 10),
+      workout.matchingExercise,
+      `${workout.duration} min`,
+    ].filter(Boolean).join(' · '),
+    screen: 'history',
+  }));
+
+  const savedPlan = database.prepare(
+    'SELECT plan_json FROM user_generated_workout_plans WHERE user_id = ?',
+  ).get(userId);
+  const plannedWorkouts = savedPlan
+    ? JSON.parse(savedPlan.plan_json).sessions
+      .filter((session) => {
+        const exerciseNames = [
+          ...(session.warmup || []),
+          ...(session.exercises || []),
+          ...(session.cooldown || []),
+        ].map((exercise) => exercise.name || '').join(' ');
+        return `${session.name} ${session.day} ${session.focus} ${exerciseNames}`.toLowerCase().includes(query);
+      })
+      .slice(0, 4)
+      .map((session, index) => ({
+        id: `plan:${session.id || session.day || index}`,
+        name: session.name,
+        subtitle: [session.day, session.focus].filter(Boolean).join(' · '),
+        screen: 'plan',
+      }))
+    : [];
+
+  return {
+    exercises,
+    workouts: [...plannedWorkouts, ...savedWorkouts].slice(0, 8),
+    popularExercises: [],
+  };
 }
 
 export function getProgressStats(userId) {

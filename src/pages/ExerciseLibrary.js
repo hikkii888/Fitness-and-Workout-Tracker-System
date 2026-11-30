@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 import ExerciseApiLibrary from './ExerciseApiLibrary';
 
 const categories = ['All exercises', 'Lower body', 'Upper body', 'Core', 'Cardio'];
@@ -15,8 +15,8 @@ function ExerciseFigure() {
   );
 }
 
-function LocalExerciseLibrary({ exercises, loading, onToggleFavorite, onTogglePlanExercise }) {
-  const [search, setSearch] = useState('');
+function LocalExerciseLibrary({ exercises, initialSearch, loading, onToggleFavorite, onTogglePlanExercise }) {
+  const [search, setSearch] = useState(initialSearch?.query || '');
   const [category, setCategory] = useState('All exercises');
 
   const filteredExercises = useMemo(() => {
@@ -120,8 +120,9 @@ function ExerciseLibrary({
   onToggleFavorite,
   onTogglePlanExercise,
   planExercises,
+  initialSearch = null,
 }) {
-  const [catalogSource, setCatalogSource] = useState('external');
+  const [catalogSource, setCatalogSource] = useState(initialSearch ? 'local' : 'external');
 
   return (
     <section className="screen-stack library-screen" aria-label="Exercise library">
@@ -153,6 +154,7 @@ function ExerciseLibrary({
       ) : (
         <LocalExerciseLibrary
           exercises={exercises}
+          initialSearch={initialSearch}
           loading={loading}
           onToggleFavorite={onToggleFavorite}
           onTogglePlanExercise={onTogglePlanExercise}

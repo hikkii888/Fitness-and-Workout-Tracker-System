@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../src/api.js';
-import Icon from '../src/pages/Icon.js';
+import Icon from '../src/component/Icon.js';
 import AdminDashboard from '../src/pages/AdminDashboard.js';
 
 function AdminApp() {

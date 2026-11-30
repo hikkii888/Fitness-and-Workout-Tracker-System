@@ -8,7 +8,7 @@ import {
 } from '../exerciseApiCache';
 import { exerciseImageUrl } from '../exerciseMedia';
 import ExerciseCard from './ExerciseCard';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 
 const pageSize = 20;
 

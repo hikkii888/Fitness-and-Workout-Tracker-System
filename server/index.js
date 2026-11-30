@@ -17,7 +17,13 @@ import {
   listAdminWorkoutPlanTemplates,
   listExercises,
   listWorkouts,
+  searchFitnessData,
 } from './database.js';
+import {
+  createWeeklyGoalNotification,
+  isValidTimeZone,
+  runScheduledNotificationChecks,
+} from './notificationService.js';
 
 const app = express();
 const port = Number(process.env.PORT) || 3001;
@@ -497,6 +503,116 @@ app.patch('/api/auth/password', requireAuth, (request, response) => {
 
 app.use('/api', requireAuth);
 
+function getNotificationPreferences(userId, requestedTimeZone) {
+  const serverTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const timeZone = isValidTimeZone(requestedTimeZone) ? requestedTimeZone : serverTimeZone;
+  database.prepare(`
+    INSERT INTO notification_preferences (user_id, time_zone)
+    VALUES (?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET
+      time_zone = excluded.time_zone,
+      updated_at = CURRENT_TIMESTAMP
+  `).run(userId, timeZone);
+  const preferences = database.prepare(`
+    SELECT missed_workout_time, streak_reminder_time, hydration_enabled,
+      hydration_interval_hours, time_zone
+    FROM notification_preferences
+    WHERE user_id = ?
+  `).get(userId);
+  return {
+    missedWorkoutTime: preferences.missed_workout_time,
+    streakReminderTime: preferences.streak_reminder_time,
+    hydrationEnabled: Boolean(preferences.hydration_enabled),
+    hydrationIntervalHours: preferences.hydration_interval_hours,
+    timeZone: preferences.time_zone,
+  };
+}
+
+app.get('/api/search', (request, response) => {
+  const searchTerm = typeof request.query.q === 'string' ? request.query.q.trim().slice(0, 100) : '';
+  return response.json(searchFitnessData(request.user.id, searchTerm));
+});
+
+app.get('/api/notifications', (request, response) => {
+  const preferences = getNotificationPreferences(request.user.id, request.query.timeZone);
+  const notifications = database.prepare(`
+    SELECT id, type, title, message, read_at AS readAt, created_at AS createdAt
+    FROM notifications
+    WHERE user_id = ?
+    ORDER BY created_at DESC, id DESC
+    LIMIT 50
+  `).all(request.user.id);
+  const unreadCount = database.prepare(`
+    SELECT COUNT(*) AS count FROM notifications WHERE user_id = ? AND read_at IS NULL
+  `).get(request.user.id).count;
+  return response.json({ notifications, unreadCount, preferences });
+});
+
+app.put('/api/notifications/preferences', (request, response) => {
+  const {
+    missedWorkoutTime,
+    streakReminderTime,
+    hydrationEnabled,
+    hydrationIntervalHours,
+    timeZone,
+  } = request.body ?? {};
+  const validTime = (time) => typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  if (!validTime(missedWorkoutTime)
+    || !validTime(streakReminderTime)
+    || typeof hydrationEnabled !== 'boolean'
+    || ![1, 2, 3, 4, 6].includes(hydrationIntervalHours)
+    || !isValidTimeZone(timeZone)) {
+    return response.status(400).json({ error: 'Provide valid reminder times, a hydration interval, and a time zone.' });
+  }
+  database.prepare(`
+    INSERT INTO notification_preferences (
+      user_id, missed_workout_time, streak_reminder_time,
+      hydration_enabled, hydration_interval_hours, time_zone, updated_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(user_id) DO UPDATE SET
+      missed_workout_time = excluded.missed_workout_time,
+      streak_reminder_time = excluded.streak_reminder_time,
+      hydration_enabled = excluded.hydration_enabled,
+      hydration_interval_hours = excluded.hydration_interval_hours,
+      time_zone = excluded.time_zone,
+      updated_at = CURRENT_TIMESTAMP
+  `).run(
+    request.user.id,
+    missedWorkoutTime,
+    streakReminderTime,
+    Number(hydrationEnabled),
+    hydrationIntervalHours,
+    timeZone,
+  );
+  return response.json(getNotificationPreferences(request.user.id, timeZone));
+});
+
+app.post('/api/notifications/read-all', (request, response) => {
+  database.prepare(`
+    UPDATE notifications SET read_at = CURRENT_TIMESTAMP
+    WHERE user_id = ? AND read_at IS NULL
+  `).run(request.user.id);
+  return response.status(204).end();
+});
+
+app.patch('/api/notifications/:id/read', (request, response) => {
+  const id = Number(request.params.id);
+  if (!Number.isInteger(id) || id < 1) {
+    return response.status(400).json({ error: 'Notification id must be a positive integer.' });
+  }
+  const result = database.prepare(`
+    UPDATE notifications SET read_at = CURRENT_TIMESTAMP
+    WHERE id = ? AND user_id = ? AND read_at IS NULL
+  `).run(id, request.user.id);
+  if (!result.changes && !database.prepare(
+    'SELECT id FROM notifications WHERE id = ? AND user_id = ?',
+  ).get(id, request.user.id)) {
+    return notFound(response, 'Notification not found.');
+  }
+  return response.status(204).end();
+});
+
 app.get('/api/admin/exercises', requireAdmin, (_request, response) => {
   response.json(listAdminExercises());
 });
@@ -858,11 +974,12 @@ app.post('/api/workouts', (request, response) => {
     normalizedExercises.push({ name: exercise.name.trim(), sets });
   }
 
+  const savedDate = date ? new Date(date).toISOString() : new Date().toISOString();
   const saveWorkout = database.transaction(() => {
     const result = database.prepare(`
       INSERT INTO workout_sessions (user_id, name, date, duration, status, difficulty, felt_pain)
       VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(request.user.id, name.trim(), date ? new Date(date).toISOString() : new Date().toISOString(), duration, status, difficulty, Number(feltPain));
+    `).run(request.user.id, name.trim(), savedDate, duration, status, difficulty, Number(feltPain));
     const insertExercise = database.prepare(`
       INSERT INTO session_exercises (session_id, exercise_name, sets_json)
       VALUES (?, ?, ?)
@@ -870,6 +987,7 @@ app.post('/api/workouts', (request, response) => {
     for (const exercise of normalizedExercises) {
       insertExercise.run(result.lastInsertRowid, exercise.name, JSON.stringify(exercise.sets));
     }
+    createWeeklyGoalNotification(database, request.user.id, savedDate);
     return Number(result.lastInsertRowid);
   });
   const sessionId = saveWorkout();
@@ -929,6 +1047,18 @@ app.use((error, _request, response, _next) => {
   }
   return response.status(500).json({ error: 'An unexpected server error occurred.' });
 });
+
+function checkScheduledNotifications() {
+  try {
+    runScheduledNotificationChecks(database);
+  } catch (error) {
+    console.error('Scheduled notification check failed:', error);
+  }
+}
+
+checkScheduledNotifications();
+const notificationInterval = setInterval(checkScheduledNotifications, 60 * 1000);
+notificationInterval.unref();
 
 app.listen(port, '127.0.0.1', () => {
   console.log(`Workout API listening on http://127.0.0.1:${port}`);

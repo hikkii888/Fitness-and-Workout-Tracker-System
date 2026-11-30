@@ -1,4 +1,4 @@
-import Icon from './Icon';
+import Icon from '../component/Icon';
 
 const achievements = [
   { title: 'First Step', description: 'Complete your first workout', icon: 'star', unlocked: true },

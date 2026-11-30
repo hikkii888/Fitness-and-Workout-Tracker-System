@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 import { apiRequest, toExerciseNames } from '../api';
 import { getTrainingDays, normalizeFitnessProfile } from '../workoutPlan';
 

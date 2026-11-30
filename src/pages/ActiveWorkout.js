@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { exerciseApiRequest } from '../api';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 
 function formatTime(totalSeconds) {
   const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, '0');

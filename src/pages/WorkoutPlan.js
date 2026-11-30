@@ -7,7 +7,7 @@ import {
   getTrainingDays,
   normalizeFitnessProfile,
 } from '../workoutPlan';
-import Icon from './Icon';
+import Icon from '../component/Icon';
 
 const goalTitles = {
   'Build Strength': 'Strength-building plan',

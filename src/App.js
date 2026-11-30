@@ -8,7 +8,9 @@ import AuthScreen from './pages/AuthScreen';
 import FitnessGoalSelection from './pages/FitnessGoalSelection';
 import ExerciseLibrary from './pages/ExerciseLibrary';
 import HomeDashboard from './pages/HomeDashboard';
-import Icon from './pages/Icon';
+import Icon from './component/Icon';
+import GlobalSearchDialog from './component/GlobalSearchDialog';
+import NotificationsPanel from './component/NotificationsPanel';
 import ProfilePage from './pages/ProfilePage';
 import WorkoutSchedule from './pages/WorkoutSchedule';
 import WorkoutPlan from './pages/WorkoutPlan';
@@ -331,11 +333,18 @@ function App() {
   const [activeWorkoutName, setActiveWorkoutName] = useState('Full Body Foundation');
   const [activeWorkoutExercises, setActiveWorkoutExercises] = useState([]);
   const [workoutStatus, setWorkoutStatus] = useState('none');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
+  const [librarySearchIntent, setLibrarySearchIntent] = useState(null);
   const navigate = useNavigate();
   const location = useLocation();
   const routePath = location.pathname.replace(/\/+$/, '') || '/';
   const currentScreen = screensByPath[routePath] || 'home';
-  const navigateToScreen = (screen) => navigate(screenPaths[screen] || '/');
+  const navigateToScreen = (screen) => {
+    if (screen !== 'library') setLibrarySearchIntent(null);
+    navigate(screenPaths[screen] || '/');
+  };
 
   useEffect(() => {
     let active = true;
@@ -367,6 +376,28 @@ function App() {
   };
 
   const userId = currentUser?.id;
+  const userTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  useEffect(() => {
+    if (!userId) return undefined;
+
+    let active = true;
+    const refreshUnreadCount = () => {
+      apiRequest(`/notifications?timeZone=${encodeURIComponent(userTimeZone)}`)
+        .then((response) => {
+          if (active) setNotificationUnreadCount(response.unreadCount);
+        })
+        .catch((requestError) => {
+          if (active) setApiError(requestError.message);
+        });
+    };
+    refreshUnreadCount();
+    const intervalId = window.setInterval(refreshUnreadCount, 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [userId, userTimeZone]);
+
   useEffect(() => {
     if (!userId) return undefined;
     let active = true;
@@ -403,6 +434,9 @@ function App() {
       await apiRequest('/auth/logout', { method: 'POST' });
       setCurrentUser(null);
       navigate('/login');
+      setSearchOpen(false);
+      setNotificationsOpen(false);
+      setNotificationUnreadCount(0);
       setCatalogLoading(true);
       setExerciseCatalog([]);
       setPlanExercises([]);
@@ -412,6 +446,20 @@ function App() {
       setActiveWorkoutExercises([]);
       setWorkoutStatus('none');
       setApiError('');
+  };
+
+  const handleGlobalSearchSelect = (selection) => {
+    setSearchOpen(false);
+    if (selection.type === 'exercise') {
+      setLibrarySearchIntent({ query: selection.exerciseName, token: Date.now() });
+      navigateToScreen('library');
+      return;
+    }
+    if (selection.type === 'workout') {
+      navigateToScreen(selection.screen);
+      return;
+    }
+    navigateToScreen(selection.screen);
   };
 
   const showNotice = (message) => {
@@ -681,11 +729,32 @@ function App() {
             })[currentScreen] || 'Home Dashboard'}</h1>
           </div>
           <div className="topbar-actions">
-            <button className="icon-button" type="button" aria-label="Search">
+            <button
+              className="icon-button"
+              onClick={() => {
+                setNotificationsOpen(false);
+                setSearchOpen(true);
+              }}
+              type="button"
+              aria-label="Search"
+            >
               <Icon name="search" />
             </button>
-            <button className="icon-button" type="button" aria-label="Notifications">
+            <button
+              className="icon-button notification-trigger"
+              onClick={() => {
+                setSearchOpen(false);
+                setNotificationsOpen(true);
+              }}
+              type="button"
+              aria-label={`Notifications${notificationUnreadCount ? `, ${notificationUnreadCount} unread` : ''}`}
+            >
               <Icon name="bell" />
+              {notificationUnreadCount > 0 && (
+                <span aria-hidden="true" className="notification-badge">
+                  {notificationUnreadCount > 9 ? '9+' : notificationUnreadCount}
+                </span>
+              )}
             </button>
             <button
               aria-label="Open my profile"
@@ -773,6 +842,8 @@ function App() {
                 <ExerciseLibrary
                   exercises={exerciseCatalog}
                   fitnessProfile={fitnessProfile}
+                  initialSearch={librarySearchIntent}
+                  key={librarySearchIntent?.token || 'library'}
                   loading={catalogLoading}
                   onAddExternalExercise={addExternalExerciseToPlan}
                   onRemovePlanExercise={removePlanExercise}
@@ -812,6 +883,20 @@ function App() {
       </div>
 
       {notice && <div className="notice" role="status">{notice}</div>}
+      {searchOpen && (
+        <GlobalSearchDialog
+          onClose={() => setSearchOpen(false)}
+          onSelect={handleGlobalSearchSelect}
+          pages={navigation.filter((item) => Boolean(screenPaths[item.id]))}
+          userId={currentUser.id}
+        />
+      )}
+      {notificationsOpen && (
+        <NotificationsPanel
+          onClose={() => setNotificationsOpen(false)}
+          onUnreadCountChange={setNotificationUnreadCount}
+        />
+      )}
     </div>
   );
 }
