@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { validateAnnouncement } from '../src/validators/admin.validator.js';
+import { validateAnnouncement } from '../src/validators/admin.js';
 import { createClient as newClient, createDatabase, json, startServer } from './helpers.js';
 
 // Admin portal API against a throwaway PostgreSQL database.
@@ -96,13 +96,14 @@ test('announcements: only active ones reach members', async () => {
   assert.equal((await create({ title: 'Later', message: 'Coming soon', startsAt: tomorrow })).status, 201);
   assert.equal((await create({ title: 'Over', message: 'Old news', startsAt: past, endsAt: yesterday })).status, 201);
   assert.equal((await create({ title: '', message: 'x' })).status, 400);
+  assert.equal((await create({ title: 'Starts now', message: 'x', endsAt: yesterday })).status, 400, 'ends before it starts');
 
   const visible = await (await member.fetch('/announcements')).json();
   assert.deepEqual(visible.map((item) => item.title), ['Now']);
   const all = await (await admin.fetch('/admin/announcements')).json();
   assert.equal(all.length, 3);
   const now = all.find((item) => item.title === 'Now');
-  const updated = await admin.fetch(`/admin/announcements/${now.id}`, { method: 'PUT', body: json({ ...now, title: 'Now (updated)' }) });
+  const updated = await admin.fetch(`/admin/announcements/${now.id}`, { method: 'PUT', body: json({ title: 'Now (updated)', message: now.message, level: now.level, startsAt: now.startsAt, endsAt: now.endsAt }) });
   assert.equal((await updated.json()).title, 'Now (updated)');
   assert.equal((await admin.fetch(`/admin/announcements/${now.id}`, { method: 'DELETE' })).status, 204);
   assert.deepEqual(await (await member.fetch('/announcements')).json(), []);
@@ -147,7 +148,8 @@ test('analytics combine totals with usage events', async () => {
   assert.equal(analytics.signupsByWeek.length, 12);
   assert.equal(analytics.signupsByWeek.at(-1).count, 4);
   assert.equal(analytics.workoutsByDay.length, 30);
-  assert.equal(analytics.workoutsByDay.at(-1).count, 1);
+  // Just after midnight UTC, a 30-minute workout started yesterday.
+  assert.equal(analytics.workoutsByDay.slice(-2).reduce((total, day) => total + day.count, 0), 1);
   assert.deepEqual(analytics.topExercises, [{ label: 'Dumbbell Curl', count: 1 }]);
   assert.ok(analytics.usage.signedIn7 >= 3);
   assert.ok(analytics.usage.eventsByType.some((event) => event.label === 'workout_saved'));
@@ -171,8 +173,7 @@ test('custom exercise moderation and deleting a member clean up', async () => {
 });
 
 test('announcement validation', () => {
-  const now = new Date('2026-11-29T10:00:00Z');
-  assert.equal(validateAnnouncement({ title: 'A', message: 'B' }, now).value.startsAt, now);
+  assert.equal(validateAnnouncement({ title: 'A', message: 'B' }).value.startsAt, null);
   assert.match(validateAnnouncement({ title: 'A', message: 'B', level: 'loud' }).error, /Level/);
   assert.match(validateAnnouncement({ title: 'A', message: 'B', startsAt: '2026-12-02', endsAt: '2026-12-01' }).error, /after/);
 });

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { query, sequelize } from '../src/config/database.js';
+import { query, readDatabaseTime, sequelize } from '../src/config/database.js';
 import * as models from '../src/models/index.js';
 
 const folder = resolve(process.argv[2] || '');
@@ -89,12 +89,12 @@ async function importAll(transaction) {
   const userIds = new Set(users.map(({ id }) => id));
   await add(models.User, users);
 
-  const now = new Date();
+  const now = await readDatabaseTime(transaction);
   const sessions = documents('sessions').map(({ _id, userId, expiresAt }) => ({ token_hash: _id, user_id: userId, expires_at: new Date(expiresAt) }));
   await add(models.Session, sessions.filter((session) => session.expires_at > now && userIds.has(session.user_id)));
   if (rows('auth_sessions').length) report.push('auth_sessions: SQLite sessions are not imported; those users sign in again.');
 
-  await add(models.Exercise, rows('exercises').map((row) => ({ ...row, created_at: undefined })));
+  await add(models.Exercise, rows('exercises').map(({ created_at: _ignored, ...row }) => row));
   await add(models.FavoriteExercise, withOlderTable('user_favorite_exercises', 'user_favorites', key)
     .map((row) => ({ ...row, created_at: utc(row.created_at) })));
   await add(models.PlanExercise, rows('user_plan_exercises').map((row) => ({ ...row, added_at: utc(row.added_at) })));
@@ -198,8 +198,8 @@ async function verify(transaction) {
   const [stored] = await query(`
     SELECT COALESCE(SUM(reps), 0)::float AS reps, COALESCE(SUM(reps * weight_kg), 0)::float AS volume,
       COALESCE(SUM(duration_seconds), 0)::float AS seconds, (COUNT(*) FILTER (WHERE completed))::float AS completed,
-      (SELECT COALESCE(SUM(duration), 0)::float FROM workout_sessions) AS minutes
-    FROM workout_sets
+      (SELECT COALESCE(SUM(duration), 0)::float FROM public.workout_session) AS minutes
+    FROM public.workout_set
   `, {}, transaction);
   assert.equal(stored.reps, sum(sets, (set) => set.reps), 'set reps differ');
   assert.ok(Math.abs(stored.volume - sum(sets, (set) => set.reps * set.weight_kg)) < 0.01, 'set weights differ');
@@ -222,7 +222,7 @@ try {
     for (const Model of [models.User, models.Workout, models.WorkoutExercise, models.BodyWeight, models.BodyMeasurement,
       models.Challenge, models.Routine, models.Notification]) {
       const last = Math.max(await Model.max('id', { transaction }) || 0, Model === models.User ? lastUserId : 0);
-      if (last) await query('SELECT setval(pg_get_serial_sequence($table, \'id\'), $last)', { table: Model.tableName, last }, transaction);
+      if (last) await query('SELECT setval(pg_get_serial_sequence($table, \'id\'), $last)', { table: `"${Model.options.schema}"."${Model.tableName}"`, last }, transaction);
     }
   });
   console.log(report.join('\n'));

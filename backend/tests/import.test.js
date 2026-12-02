@@ -104,7 +104,7 @@ after(async () => {
 
 test('a backup that cannot be imported changes nothing', async () => {
   await assert.rejects(runImport(await writeBackup({ workoutOwner: null })), /belong to no account/);
-  const [counts] = await runSql(database.url, 'SELECT (SELECT COUNT(*)::int FROM users) AS users, (SELECT COUNT(*)::int FROM exercises) AS exercises');
+  const [counts] = await runSql(database.url, 'SELECT (SELECT COUNT(*)::int FROM auth.user) AS users, (SELECT COUNT(*)::int FROM public.exercise) AS exercises');
   assert.deepEqual(counts, { users: 0, exercises: 15 });
 });
 
@@ -132,7 +132,7 @@ test('an account with the earlier password format signs in and keeps its data', 
   ]);
   assert.deepEqual((await (await client.fetch('/favorites')).json()).map(({ name }) => name), ['Edited Squat']);
   assert.equal((await (await client.fetch('/workout-plan')).json()).profile.goal, 'Build Strength');
-  const [{ password_salt: salt }] = await runSql(database.url, 'SELECT password_salt FROM users WHERE id = 1');
+  const [{ password_salt: salt }] = await runSql(database.url, 'SELECT password_salt FROM auth.user WHERE id = 1');
   assert.ok(salt, 'the password is upgraded to the current format');
   assert.equal((await createClient().fetch('/auth/login', { method: 'POST', body: credentials })).status, 200);
 });

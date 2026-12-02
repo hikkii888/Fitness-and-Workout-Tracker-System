@@ -52,6 +52,12 @@ Every endpoint except `/api/health`, `/api/settings`, `/api/auth/register`, `/ap
 | `GET` | `/api/export` | Download all of the signed-in account's data (JSON) |
 | `GET` | `/api/exercise-api/{status,exercises,exercises/:id,categories,muscles,equipment}` | ExerciseAPI.dev proxy (allow-listed query params) |
 
+## Request bodies
+
+A body must be a JSON object with only the fields the endpoint knows. Types are not converted: `"age": "23"` is rejected.
+Endpoints without input (`/auth/logout`, `/notifications/read-all`, ...) reject a body. The `date` of `POST /api/workouts` is
+checked but not used: the database dates new workouts. `PUT /api/workouts/:id` can change the date afterwards.
+
 ## Errors
 
 Errors look like `{ "error": "Message for the user." }`. The ExerciseAPI.dev proxy returns
@@ -59,7 +65,7 @@ Errors look like `{ "error": "Message for the user." }`. The ExerciseAPI.dev pro
 
 | Status | Meaning |
 |---|---|
-| 400 | Invalid input |
+| 400 | Missing or malformed JSON, or an invalid, missing, wrongly typed or unknown field |
 | 401 | Not signed in, or wrong password |
 | 403 | Not allowed (not an admin, disabled account, or a feature is turned off) |
 | 404 | Not found, or owned by someone else |

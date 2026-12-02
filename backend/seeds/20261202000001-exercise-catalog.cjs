@@ -25,7 +25,7 @@ const seedMuscles = {
 
 module.exports = {
   async up(queryInterface) {
-    await queryInterface.bulkInsert('exercises', seedExercises.map(
+    await queryInterface.bulkInsert({ tableName: 'exercise', schema: 'public' }, seedExercises.map(
       ([id, name, category, level, sets, reps, instruction, equipment, targetMuscleGroup]) => ({
         id, name, category, level, sets, reps, instruction, equipment, target_muscle_group: targetMuscleGroup, muscle: seedMuscles[id],
       }),
@@ -33,6 +33,6 @@ module.exports = {
   },
 
   async down(queryInterface) {
-    await queryInterface.bulkDelete('exercises', { id: seedExercises.map(([id]) => id) });
+    await queryInterface.bulkDelete({ tableName: 'exercise', schema: 'public' }, { id: seedExercises.map(([id]) => id) });
   },
 };

@@ -165,12 +165,18 @@ test('admin dashboard manages shared exercises, assignments, and client progress
     headers: { 'Content-Type': 'application/json', Cookie: clientCookie },
     body: JSON.stringify({
       name: 'Full Body A',
-      date: `${monday.toISOString().slice(0, 10)}T12:00:00.000Z`,
       duration: 30,
       exercises: [{ name: 'Bodyweight Squat', sets: [{ completed: true, reps: 10 }] }],
     }),
   });
   assert.equal(workoutResponse.status, 201);
+  // New workouts are dated by the database; the client then moves this one to Monday, a scheduled day.
+  const movedResponse = await fetch(`${apiUrl}/workouts/${(await workoutResponse.json()).id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: clientCookie },
+    body: JSON.stringify({ name: 'Full Body A', duration: 30, date: `${monday.toISOString().slice(0, 10)}T12:00:00.000Z` }),
+  });
+  assert.equal(movedResponse.status, 200);
 
   const progressResponse = await fetch(`${apiUrl}/admin/clients/${clientId}/progress`);
   assert.equal(progressResponse.status, 200);
@@ -305,10 +311,12 @@ test('exercise, plan, workout, and progress API workflows persist correctly', as
       body: JSON.stringify(plan),
     });
     assert.equal(saveResponse.status, 200);
-    assert.deepEqual(await saveResponse.json(), plan);
-    assert.deepEqual(await (await fetch(`${apiUrl}/workout-plan`)).json(), plan);
+    const saved = await saveResponse.json();
+    assert.deepEqual({ ...saved, generatedAt: plan.generatedAt }, plan);
+    assert.notEqual(saved.generatedAt, plan.generatedAt, 'the database decides when a plan was generated');
+    assert.deepEqual(await (await fetch(`${apiUrl}/workout-plan`)).json(), saved);
 
-    const updatedPlan = structuredClone(plan);
+    const updatedPlan = structuredClone(saved);
     updatedPlan.sessions[0].exercises[0].completed = true;
     const updateResponse = await fetch(`${apiUrl}/workout-plan`, {
       method: 'PUT',
@@ -318,6 +326,7 @@ test('exercise, plan, workout, and progress API workflows persist correctly', as
     assert.equal(updateResponse.status, 200);
     const persistedPlan = await (await fetch(`${apiUrl}/workout-plan`)).json();
     assert.equal(persistedPlan.sessions[0].exercises[0].completed, true);
+    assert.equal(persistedPlan.generatedAt, saved.generatedAt, 'editing a plan keeps its date');
 
     const invalidResponse = await fetch(`${apiUrl}/workout-plan`, {
       method: 'PUT',
@@ -687,22 +696,13 @@ test('search filters fitness data and notification preferences and achievements 
   });
   assert.equal(goalProfile.status, 200);
 
-  const currentDate = new Date();
-  const weekStart = new Date(Date.UTC(
-    currentDate.getUTCFullYear(),
-    currentDate.getUTCMonth(),
-    currentDate.getUTCDate() - ((currentDate.getUTCDay() + 6) % 7),
-  ));
   for (let offset = 0; offset < 2; offset += 1) {
-    const workoutDate = new Date(weekStart);
-    workoutDate.setUTCDate(weekStart.getUTCDate() + offset);
     const workoutResponse = await globalThis.fetch(`${apiUrl}/workouts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: achievementCookie },
       body: JSON.stringify({
         name: `Goal Workout ${offset + 1}`,
-        date: workoutDate.toISOString().slice(0, 10),
-        duration: 20,
+        duration: 1,
         exercises: [],
       }),
     });

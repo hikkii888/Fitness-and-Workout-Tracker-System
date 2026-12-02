@@ -1,10 +1,10 @@
 import { app } from './app.js';
 import { sequelize } from './config/database.js';
 import { env } from './config/env.js';
-import { removeExpiredSessions } from './services/auth.service.js';
-import { removeOldCache } from './services/exerciseApi.service.js';
-import { runScheduledNotificationChecks } from './services/notification.service.js';
-import { loadSettings } from './services/settings.service.js';
+import { removeExpiredSessions } from './services/auth.js';
+import { removeOldCache } from './services/exerciseApi.js';
+import { runScheduledNotificationChecks } from './services/notification.js';
+import { loadSettings } from './services/system.js';
 
 async function checkScheduledNotifications() {
   try {
