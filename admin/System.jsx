@@ -4,28 +4,25 @@ import { BarChart } from '../src/components/charts.js';
 import { ConfirmDialog, ErrorAlert, Field, SectionTitle, Spinner } from '../src/components/ui.js';
 import Icon from '../src/component/Icon.js';
 import { formatDateTime, useAdminData } from './adminData.js';
-import { Loadable, MongoHint, Pill } from './shared.jsx';
+import { Loadable, Pill } from './shared.jsx';
 
-function MongoStatusCard() {
+function DatabaseStatusCard() {
   const state = useAdminData('/admin/status');
   return (
     <section className="card card-pad">
-      <SectionTitle eyebrow="Database" title="MongoDB connection" />
-      <Loadable label="Checking MongoDB" state={state}>
-        {({ mongodb }) => (
+      <SectionTitle eyebrow="Database" title="PostgreSQL connection" />
+      <Loadable label="Checking PostgreSQL" state={state}>
+        {({ database }) => (
           <div className="space-y-3 text-sm">
             <p className="flex flex-wrap items-center gap-2">
-              {mongodb.connected ? <Pill tone="success">Connected</Pill> : <Pill tone={mongodb.configured ? 'danger' : 'warning'}>{mongodb.configured ? 'Not connected' : 'Not set up'}</Pill>}
-              {mongodb.database && <span className="text-muted">database <code className="rounded bg-surface-2 px-1.5 py-0.5 text-xs">{mongodb.database}</code></span>}
+              <Pill tone="success">Connected</Pill>
+              <span className="text-muted">database <code className="rounded bg-surface-2 px-1.5 py-0.5 text-xs">{database.name}</code></span>
             </p>
-            {mongodb.error && <ErrorAlert message={mongodb.error} />}
-            {mongodb.connected ? (
-              <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {Object.entries(mongodb.collections).map(([name, count]) => (
-                  <li className="rounded-lg bg-surface-2 px-3 py-2" key={name}><span className="block text-xs text-muted">{name}</span><span className="font-semibold tabular-nums">{count}</span></li>
-                ))}
-              </ul>
-            ) : <MongoHint />}
+            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {Object.entries(database.tables).map(([name, count]) => (
+                <li className="rounded-lg bg-surface-2 px-3 py-2" key={name}><span className="block text-xs text-muted">{name}</span><span className="font-semibold tabular-nums">{count}</span></li>
+              ))}
+            </ul>
           </div>
         )}
       </Loadable>
@@ -44,7 +41,7 @@ function SettingsCard() {
     <section className="card card-pad">
       <SectionTitle eyebrow="App" title="Settings" />
       <Loadable label="Loading settings" state={state}>
-        {({ settings, persisted }) => {
+        {({ settings }) => {
           const form = draft || settings;
           const set = (key, value) => { setSaved(false); setDraft({ ...form, [key]: value }); };
           const save = async (event) => {
@@ -78,10 +75,9 @@ function SettingsCard() {
                   <input className="input" max={1440} min={1} onChange={(event) => set('loginWindowMinutes', Number(event.target.value))} required type="number" value={form.loginWindowMinutes} />
                 </Field>
               </div>
-              {!persisted && <MongoHint />}
               <ErrorAlert message={error} />
               <div className="flex items-center gap-3">
-                <button className="btn-primary btn-sm" disabled={saving || !persisted || !draft} type="submit">{saving && <Spinner />}Save settings</button>
+                <button className="btn-primary btn-sm" disabled={saving || !draft} type="submit">{saving && <Spinner />}Save settings</button>
                 {saved && <span className="text-sm text-success" role="status">Saved. Changes apply right away.</span>}
               </div>
             </form>
@@ -105,7 +101,7 @@ function ApiUsageCard() {
       />
       <Loadable label="Loading API usage" state={state}>
         {({ keyConfigured, dailyLimit, days, cache }) => {
-          const today = days?.find((day) => day.date === new Date().toISOString().slice(0, 10));
+          const today = days.find((day) => day.date === new Date().toISOString().slice(0, 10));
           const used = (today?.miss || 0) + (today?.error || 0);
           return (
             <div className="space-y-4 text-sm">
@@ -114,16 +110,12 @@ function ApiUsageCard() {
                 <Pill>{cache.entries} cached responses{cache.oldest ? ` · oldest ${formatDateTime(cache.oldest)}` : ''}</Pill>
                 {cleared !== null && <Pill tone="info">Cleared {cleared}</Pill>}
               </div>
-              {days ? (
-                <>
-                  <p><strong className="tabular-nums">{used}</strong> of about {dailyLimit} upstream requests used today (UTC). Cache hits don’t count.</p>
-                  <BarChart
-                    ariaLabel="Upstream ExerciseAPI requests per day"
-                    data={[...days].reverse().map((day) => ({ label: day.date.slice(5), title: `${day.date}: ${day.hit} cache hits, ${day.stale} stale`, value: day.miss + day.error }))}
-                    formatValue={(value) => `${value} requests`}
-                  />
-                </>
-              ) : <MongoHint />}
+              <p><strong className="tabular-nums">{used}</strong> of about {dailyLimit} upstream requests used today (UTC). Cache hits don’t count.</p>
+              <BarChart
+                ariaLabel="Upstream ExerciseAPI requests per day"
+                data={[...days].reverse().map((day) => ({ label: day.date.slice(5), title: `${day.date}: ${day.hit} cache hits, ${day.stale} stale`, value: day.miss + day.error }))}
+                formatValue={(value) => `${value} requests`}
+              />
             </div>
           );
         }}
@@ -144,7 +136,7 @@ function ApiUsageCard() {
 export default function System() {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <MongoStatusCard />
+      <DatabaseStatusCard />
       <SettingsCard />
       <div className="lg:col-span-2"><ApiUsageCard /></div>
     </div>

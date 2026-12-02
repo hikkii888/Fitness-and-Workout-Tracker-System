@@ -54,7 +54,7 @@ export default function AuditLog() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="h-title">Audit log</h2>
-          <p className="text-sm text-muted">Every admin action, newest first. Stored in MongoDB.</p>
+          <p className="text-sm text-muted">Every admin action, newest first. Stored in PostgreSQL.</p>
         </div>
         <select aria-label="Filter by action" className="input max-w-xs" onChange={(event) => { setAction(event.target.value); setOlder({ items: [], loading: false, done: false, error: '' }); }} value={action}>
           <option value="">All actions</option>

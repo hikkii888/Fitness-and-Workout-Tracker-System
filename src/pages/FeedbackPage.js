@@ -9,7 +9,7 @@ import Icon from '../component/Icon';
 const CATEGORIES = [['bug', 'Something is broken'], ['idea', 'Idea or request'], ['other', 'Something else']];
 const STATUS = { open: ['Received', 'bg-warning/15 text-warning'], 'in-progress': ['In progress', 'bg-info/12 text-info'], done: ['Done', 'bg-success/15 text-success'] };
 
-/** Members send feedback to the admins and read their replies (stored in MongoDB). */
+/** Members send feedback to the admins and read their replies. */
 function FeedbackPage() {
   const { notify } = useApp();
   const [list, setList] = useState({ items: [], loading: true, error: null });
