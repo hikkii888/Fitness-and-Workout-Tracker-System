@@ -1,6 +1,8 @@
-export function isNonEmptyString(value, maxLength = 100) {
-  return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= maxLength;
+export function isText(value, min, max) {
+  return typeof value === 'string' && value.trim().length >= min && value.trim().length <= max;
 }
+
+export const isNonEmptyString = (value, maxLength = 100) => isText(value, 1, maxLength);
 
 export function isNumberInRange(value, min, max) {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
@@ -21,8 +23,20 @@ export function isValidClockTime(value) {
   return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
 
+/** The Date for an ISO date or date-time text, or null. */
+export function readDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?)?$/.test(value)) return null;
+  const date = new Date(value);
+  return isValidDateKey(value.slice(0, 10)) && !Number.isNaN(date.getTime()) ? date : null;
+}
 
-export const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const isValidName = (value) => isText(value, 2, 100);
+export const isValidEmail = (value) => isText(value, 1, 254) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+export const isValidPassword = (value) => typeof value === 'string' && value.length >= 8 && value.length <= 128;
+export const isSupersetGroup = (value) => typeof value === 'string' && /^[A-Za-z0-9-]{1,12}$/.test(value);
+
+/** True when every field of the object is one of `fields`. */
+export const hasOnly = (object, fields) => Object.keys(object).every((key) => fields.includes(key));
 
 /** A positive integer id that fits PostgreSQL's INTEGER, or null. */
 export function parseId(value) {

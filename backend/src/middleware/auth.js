@@ -1,5 +1,5 @@
-import { findSessionUser } from '../services/auth.service.js';
-import { isAdminUser } from '../services/user.service.js';
+import { findSessionUser } from '../services/auth.js';
+import { isAdminUser } from '../services/user.js';
 import { readSessionToken } from '../utils/sessionCookie.js';
 
 export async function requireAuth(request, response, next) {

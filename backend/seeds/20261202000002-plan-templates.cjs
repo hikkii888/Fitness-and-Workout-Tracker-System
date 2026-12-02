@@ -23,7 +23,7 @@ function createTemplateExercise(templateId, sessionIndex, role, details, experie
   };
 }
 
-function createTemplatePlan(template) {
+function createTemplatePlan(template, generatedAt) {
   const sessions = template.sessions.map((session, index) => ({
     id: `${template.id}-session-${index + 1}`,
     day: trainingDays[index],
@@ -53,7 +53,7 @@ function createTemplatePlan(template) {
       days: '3 days per week',
       experience: template.experience,
     },
-    generatedAt: new Date().toISOString(),
+    generatedAt,
     recoveryDays: ['Tuesday', 'Thursday', 'Saturday', 'Sunday'],
     templateId: template.id,
     templateName: template.name,
@@ -162,15 +162,16 @@ const planTemplates = [
 
 module.exports = {
   async up(queryInterface) {
-    await queryInterface.bulkInsert('admin_workout_plan_templates', planTemplates.map((template) => ({
+    const [[{ now }]] = await queryInterface.sequelize.query('SELECT now()');
+    await queryInterface.bulkInsert({ tableName: 'admin_workout_plan_template', schema: 'public' }, planTemplates.map((template) => ({
       id: template.id,
       name: template.name,
       description: template.description,
-      plan: JSON.stringify(createTemplatePlan(template)),
+      plan: JSON.stringify(createTemplatePlan(template, now.toISOString())),
     })), { ignoreDuplicates: true });
   },
 
   async down(queryInterface) {
-    await queryInterface.bulkDelete('admin_workout_plan_templates', { id: planTemplates.map(({ id }) => id) });
+    await queryInterface.bulkDelete({ tableName: 'admin_workout_plan_template', schema: 'public' }, { id: planTemplates.map(({ id }) => id) });
   },
 };

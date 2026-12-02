@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { createDatabase } from './helpers.js';
-import { getZonedDateParts, isValidTimeZone } from '../src/utils/timeZone.js';
+import { getZonedDateParts, isValidTimeZone } from '../src/utils/dates.js';
 
 let database;
 let models;
@@ -15,7 +15,7 @@ before(async () => {
   process.env.DATABASE_URL = database.url;
   models = await import('../src/models/index.js');
   ({ sequelize } = await import('../src/config/database.js'));
-  ({ createWeeklyGoalNotification, runScheduledNotificationChecks } = await import('../src/services/notification.service.js'));
+  ({ createWeeklyGoalNotification, runScheduledNotificationChecks } = await import('../src/services/notification.js'));
 });
 
 after(async () => {

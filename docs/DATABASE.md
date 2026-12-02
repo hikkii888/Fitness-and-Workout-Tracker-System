@@ -35,22 +35,31 @@ If PostgreSQL stops with "postmaster became multithreaded during startup" on mac
 LC_ALL=en_US.UTF-8 pg_ctl -D /opt/homebrew/var/postgresql@17 -l /opt/homebrew/var/log/postgresql@17.log start
 ```
 
-## Tables
+## Schemas and tables
 
-| Area | Tables |
-|---|---|
-| Accounts | `users`, `sessions` |
-| Exercises | `exercises` (shared and custom), `user_favorite_exercises`, `user_plan_exercises`, `exercise_api_cache` |
-| Plans | `user_fitness_profiles`, `user_generated_workout_plans`, `admin_workout_plan_templates`, `user_plan_assignments` |
-| Workouts | `workout_sessions` → `session_exercises` → `workout_sets` |
-| Tracking | `body_weights`, `body_measurements`, `user_challenges`, `user_routines` |
-| Notifications | `notifications`, `notification_preferences` |
-| Admin | `announcements`, `feedback`, `audit_logs`, `events`, `api_usage`, `settings` |
+Tables are grouped in three PostgreSQL schemas. Code names both parts: `auth.user`, `public.exercise`.
 
+| Schema | Area | Tables |
+|---|---|---|
+| `auth` | Accounts | `user`, `session` |
+| `admin` | Admin portal | `announcement`, `feedback`, `audit_log`, `event`, `api_usage`, `setting` |
+| `public` | Exercises | `exercise` (shared and custom), `user_favorite_exercise`, `user_plan_exercise`, `exercise_api_cache` |
+| `public` | Plans | `user_fitness_profile`, `user_generated_workout_plan`, `admin_workout_plan_template`, `user_plan_assignment` |
+| `public` | Workouts | `workout_session` → `session_exercise` → `workout_set` |
+| `public` | Tracking | `body_weight`, `body_measurement`, `user_challenge`, `user_routine` |
+| `public` | Notifications | `notification`, `notification_preference` |
+
+The second migration moved and renamed the tables. Rolling it back (`npm run db:rollback`) keeps all rows. Code from before it
+does not work on a migrated database, so run `npm run db:migrate` together with the matching code. Index and constraint names
+keep their old wording.
+
+- PostgreSQL decides when things happened: `created_at` is a column default, `updated_at` a trigger, and other times use
+  `now()`. Dates a person picks (body-weight day, challenge start, an edited workout date) are stored as sent.
+- A new workout is dated `now()` minus its duration. Plan dates (`generatedAt`) are set when the plan is saved.
 - Deleting a user deletes everything the user owns (`ON DELETE CASCADE`). Audit entries and plan assignments outlive the admin
-  who made them; `audit_logs.admin_email` still says who it was.
+  who made them; `audit_log.admin_email` still says who it was.
 - Times are stored with a time zone (UTC). Weights are stored in kg, lengths in cm.
-- `session_exercises.exercise_id` has no foreign key on purpose: most logged exercises come from ExerciseAPI.dev and are not in
+- `session_exercise.exercise_id` has no foreign key on purpose: most logged exercises come from ExerciseAPI.dev and are not in
   the catalog.
 
 ## Moving data from SQLite and MongoDB

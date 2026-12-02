@@ -82,7 +82,7 @@ test('ExerciseAPI.dev responses are cached on the server and shared', async (con
 
   await context.test('serves older cached data when the API is rate-limited', async () => {
     // Age the cached "bench" search so it is past its freshness window.
-    await runSql(database.url, "UPDATE exercise_api_cache SET fetched_at = 'epoch' WHERE cache_key LIKE '/exercises?%q=bench%'");
+    await runSql(database.url, "UPDATE public.exercise_api_cache SET fetched_at = 'epoch' WHERE cache_key LIKE '/exercises?%q=bench%'");
     upstream.mode = 'rate-limited';
     const before = upstream.hits.length;
     const response = await bob.fetch('/exercise-api/exercises?q=bench&limit=20&offset=0');
