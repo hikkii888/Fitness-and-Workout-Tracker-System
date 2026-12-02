@@ -60,13 +60,16 @@ Set up PostgreSQL and the backend first: [docs/DATABASE.md](docs/DATABASE.md). I
 ```sh
 npm ci
 npm --prefix backend ci
+npm --prefix frontend ci
 cp backend/.env.example backend/.env    # then set DATABASE_URL, EXERCISEAPI_KEY, ADMIN_EMAILS
+cp frontend/.env.example frontend/.env  # VITE_API_URL: where the API runs
 npm --prefix backend run db:migrate
 npm --prefix backend run db:seed
 npm run dev
 ```
 
-Open http://localhost:5173. The API runs on http://localhost:3001, and Vite proxies `/api` to it.
+Open http://localhost:5173. The frontend calls the API at http://localhost:3001 (`VITE_API_URL`). Use `localhost`, not
+`127.0.0.1`: the sign-in cookie is not sent between the two.
 
 To move data from the earlier SQLite + MongoDB version, follow "Moving data" in [docs/DATABASE.md](docs/DATABASE.md) instead of
 seeding.
@@ -89,20 +92,21 @@ log, and System tabs.
 ### Production-style run
 
 ```sh
-npm run build
-npm run build:admin
+VITE_API_URL= npm run build          # empty: the API is on the same domain as the pages
+VITE_API_URL= npm run build:admin
 NODE_ENV=production npm start
 ```
 
-`npm start` runs only the API. Serve `dist/` (tracker) and `dist/admin/` (admin portal, at `/admin/`) with a web server that
+`npm start` runs only the API. Serve `frontend/dist/` (tracker) and `frontend/dist/admin/` (admin portal, at `/admin/`) with a web server that
 sends unknown paths to `index.html` and forwards `/api` to the backend, all on **one domain** over HTTPS. The sign-in cookie is
 `Secure` in production.
 
 ## Checks
 
 ```sh
-npm test                       # plan generator, stats, and workout session logic
-npm --prefix backend test      # API, admin, notification, and import tests (needs TEST_DATABASE_URL)
+npm test                       # all tests, backend then frontend (needs TEST_DATABASE_URL)
+npm --prefix backend test      # API, admin, notification, and import tests
+npm --prefix frontend test     # plan generator, stats, and workout session logic
 npm run lint
 npm run build
 ```
@@ -131,11 +135,13 @@ Every endpoint is listed in [docs/API.md](docs/API.md).
 
 ## Source structure
 
-- `src/pages/` contains the screens. File names match the original ownership: `HomeDashboard`, `FitnessGoalSelection`, `WorkoutPlan`, `ExerciseLibrary`, `ActiveWorkout` (with the post-workout feedback step), `AuthScreen`, `Achievements`, `WorkoutHistory`, `ProgressAnalytics`, `WorkoutSchedule`, `ProfilePage`, and `FeedbackPage`.
-- `src/components/` contains the shared UI kit, charts, and app shell (sidebar, top bar, and mobile tab bar).
-- `src/lib/` contains pure logic with tests: stats, the workout-session state, formatting, and theme.
-- `src/App.js` coordinates routing (`react-router-dom`) and app state.
-- `admin/` contains the standalone admin portal (one file per tab).
+- `frontend/src/pages/` contains the screens. File names match the original ownership: `HomeDashboard`, `FitnessGoalSelection`, `WorkoutPlan`, `ExerciseLibrary`, `ActiveWorkout` (with the post-workout feedback step), `AuthScreen`, `Achievements`, `WorkoutHistory`, `ProgressAnalytics`, `WorkoutSchedule`, `ProfilePage`, and `FeedbackPage`.
+- `frontend/src/routes/` contains the URLs (`AppRoutes`) and their access rules: `ProtectedRoute` for signed-in pages and `PublicOnlyRoute` for sign-in and sign-up.
+- `frontend/src/contexts/` contains the session (`AuthContext`) and the signed-in user's data and actions (`AppContext`).
+- `frontend/src/services/` contains the API client (`api.js`) and the ExerciseAPI.dev requests and cache.
+- `frontend/src/components/` contains the shared UI kit, charts, and app shell (sidebar, top bar, and mobile tab bar). `frontend/src/component/` contains search, notifications, and icons.
+- `frontend/src/lib/` contains pure logic with tests: stats, the workout-session state, formatting, and theme.
+- `frontend/admin/` contains the standalone admin portal (one file per tab).
 - `backend/src/` contains the API in layers: `routes/` → `middleware/` and `validators/` → `controllers/` → `services/` → `models/`.
   Business logic is in the services. `backend/migrations/` and `backend/seeds/` define the database, and `backend/scripts/` holds the
   backup and import scripts for the old databases.
