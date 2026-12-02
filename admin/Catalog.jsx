@@ -5,7 +5,7 @@ import Icon from '../src/component/Icon.js';
 import { useAdminData } from './adminData.js';
 import { Loadable, Pill } from './shared.jsx';
 
-// Same lists the server accepts for the shared catalog (server/index.js normalizeAdminExercise).
+// Same lists the server accepts for the shared catalog (backend/src/validators/exercise.validator.js).
 const MUSCLE_GROUPS = ['Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio'];
 const EQUIPMENT = ['Bodyweight', 'Dumbbells', 'Barbell', 'Machine'];
 const LEVELS = ['Beginner', 'Intermediate', 'Advanced'];

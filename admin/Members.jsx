@@ -18,7 +18,7 @@ function TemporaryPassword({ password }) {
   );
 }
 
-/** Create a member account (stored in MongoDB). Leave the password empty to generate a temporary one. */
+/** Create a member account (stored in PostgreSQL). Leave the password empty to generate a temporary one. */
 function AddMember({ onClose, onCreated }) {
   const [form, setForm] = useState({ name: '', email: '', password: '', isAdmin: false });
   const [saving, setSaving] = useState(false);

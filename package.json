@@ -4,20 +4,17 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k -n API,WEB \"node --env-file-if-exists=.env --watch server/index.js\" \"vite\"",
-    "dev:admin": "concurrently -k -n API,ADMIN \"node --env-file-if-exists=.env --watch server/index.js\" \"vite --config vite.admin.config.js\"",
-    "api": "node --env-file-if-exists=.env server/index.js",
-    "start": "node --env-file-if-exists=.env server/index.js",
+    "dev": "concurrently -k -n API,WEB \"npm --prefix backend run dev\" \"vite\"",
+    "dev:admin": "concurrently -k -n API,ADMIN \"npm --prefix backend run dev\" \"vite --config vite.admin.config.js\"",
+    "api": "npm --prefix backend start",
+    "start": "npm --prefix backend start",
     "build": "vite build",
     "build:admin": "vite build --config vite.admin.config.js",
     "lint": "oxlint",
-    "test": "node --test",
+    "test": "node --test \"src/**/*.test.js\"",
     "preview": "vite preview"
   },
   "dependencies": {
-    "better-sqlite3": "^13.0.3",
-    "express": "^5.3.0",
-    "mongodb": "^6.22.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.5"
@@ -28,7 +25,6 @@
     "@vitejs/plugin-react": "^6.1.2",
     "autoprefixer": "^10.6.2",
     "concurrently": "^10.0.6",
-    "mongodb-memory-server": "^10.4.3",
     "oxlint": "^1.89.0",
     "postcss": "^8.5.32",
     "tailwindcss": "^3.4.19",

@@ -24,7 +24,7 @@ export function formatDateTime(value) {
 export function formatDay(value) {
   if (!value) return '—';
   const text = String(value);
-  // SQLite CURRENT_TIMESTAMP is "YYYY-MM-DD HH:MM:SS" in UTC.
+  // Account timestamps are "YYYY-MM-DD HH:MM:SS" in UTC.
   const date = /^\d{4}-\d{2}-\d{2} /.test(text) ? new Date(`${text.replace(' ', 'T')}Z`) : new Date(text);
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }

@@ -19,7 +19,7 @@ function readDismissed() {
   }
 }
 
-/** Live admin announcements on the dashboard. Shows nothing when there are none or MongoDB is off. */
+/** Live admin announcements on the dashboard. Shows nothing when there are none. */
 function AnnouncementBanner() {
   const [items, setItems] = useState([]);
   const [dismissed, setDismissed] = useState(readDismissed);

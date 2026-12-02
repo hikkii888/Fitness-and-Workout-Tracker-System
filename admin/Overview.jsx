@@ -82,16 +82,12 @@ export default function Overview() {
               <RankedList empty="—" items={data.splits.map((split) => ({ ...split, label: SPLIT_LABELS[split.label] || split.label }))} />
             </section>
             <section className="card card-pad">
-              <SectionTitle eyebrow="MongoDB events" title="Usage" />
-              {data.mongo ? (
-                <>
-                  <div className="mb-4 grid grid-cols-2 gap-3 text-sm">
-                    <div className="rounded-xl bg-surface-2 p-3"><p className="text-2xl font-bold tabular-nums">{data.mongo.signedIn7}</p><p className="text-xs text-muted">signed in, 7 days</p></div>
-                    <div className="rounded-xl bg-surface-2 p-3"><p className="text-2xl font-bold tabular-nums">{data.mongo.signedIn30}</p><p className="text-xs text-muted">signed in, 30 days</p></div>
-                  </div>
-                  <RankedList empty="No events in the last 30 days." items={data.mongo.eventsByType.map((event) => ({ ...event, label: event.label.replace('_', ' ') }))} />
-                </>
-              ) : <p className="text-sm text-muted">Connect MongoDB to track sign-ins, sign-ups, and other events.</p>}
+              <SectionTitle eyebrow="Usage events" title="Usage" />
+              <div className="mb-4 grid grid-cols-2 gap-3 text-sm">
+                <div className="rounded-xl bg-surface-2 p-3"><p className="text-2xl font-bold tabular-nums">{data.usage.signedIn7}</p><p className="text-xs text-muted">signed in, 7 days</p></div>
+                <div className="rounded-xl bg-surface-2 p-3"><p className="text-2xl font-bold tabular-nums">{data.usage.signedIn30}</p><p className="text-xs text-muted">signed in, 30 days</p></div>
+              </div>
+              <RankedList empty="No events in the last 30 days." items={data.usage.eventsByType.map((event) => ({ ...event, label: event.label.replace('_', ' ') }))} />
             </section>
           </div>
         </div>
