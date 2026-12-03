@@ -1,199 +1,186 @@
 # Form — Fitness & Workout Tracker
 
-A fitness platform built with React + Vite + Tailwind on the front end and Node + Express + SQLite on the back end. Exercise data comes from [ExerciseAPI.dev](https://exerciseapi.dev). The API key stays on the server.
+Plan workouts, log every set, and follow your progress. Includes a separate admin portal.
+
+| Part | Built with |
+|---|---|
+| Frontend | React, Vite, Tailwind CSS, React Router |
+| Backend | Node.js, Express, Sequelize |
+| Database | PostgreSQL |
+| Exercise data | [ExerciseAPI.dev](https://exerciseapi.dev) (the API key stays on the server) |
+
+**Contents:** [Features](#features) · [Quick start](#quick-start) · [Admin portal](#admin-portal) · [Commands](#commands) ·
+[Project structure](#project-structure) · [Production](#production) · [Team](#team)
 
 ## Features
 
-- **Accounts**: sign up (`/signup`), sign in (`/login`), and sign out. Passwords are hashed with salted scrypt, sessions use an HttpOnly cookie, and failed logins are rate-limited. Each account's data is separate.
-- **Dashboard**: greeting, today's summary, weekly activity chart, totals, streak, weekly goal ring (sessions and active minutes), recent workouts, this week's plan, and a quick-start button.
-- **Workout logger**:
-  - Start from your plan, repeat a past workout, or start empty.
-  - Pause and resume the timer.
-  - Log weight, reps, or time for each set. Add or remove sets and exercises, and reorder exercises.
-  - Shows last time's numbers. The weight you enter is copied down to the remaining empty sets.
-  - A rest timer starts automatically when you tick a set (−15 s / +15 s / skip, with a beep).
-  - The workout survives a page refresh.
-  - The finish summary shows new personal records and asks for difficulty, pain, and notes.
-- **Exercise library**:
-  - ExerciseAPI.dev search with filters for muscle, category, equipment, difficulty, and video.
-  - Detail pages with video demos, instructions, tips, common mistakes, and variations.
-  - Favorites, add to your plan list, add to the current workout, and private custom exercises.
-- **Personalized plan**:
-  - Goal (Build Strength, Build Muscle, Lose Weight, Improve Fitness, Get Abs, Stay Active), days per week, and experience.
-  - Training split: Recommended, Full Body, Upper/Lower, or Push/Pull/Legs.
-  - Each session has a warm-up, main work, and cool-down. You can replace, add, or remove exercises.
-- **Schedule**: week view that matches planned sessions against the workouts you actually logged.
-- **Progress**:
-  - Weekly (12 weeks) and monthly (6 months) charts for workouts, minutes, sets, or volume.
-  - Consistency heatmap, goal-completion rates, and streaks.
-  - Per-exercise progression (top weight, estimated 1RM, volume, reps, time) and personal records.
-  - Body-weight trend and training balance.
-- **Muscle map**:
-  - A front and back body diagram on Progress shades the muscles you trained in the last 7 or 30 days, by completed sets.
-  - "Train by muscle" on the Workout page: tap up to 4 muscles and the app builds a workout from ExerciseAPI.dev at your level.
-- **Supersets and circuits**: link exercises with "Superset with next" (3 or more linked exercises form a circuit). No rest between linked exercises; the rest timer starts after the last one. Routines keep the links.
-- **Effort and notes**: optional effort rating per set (RPE 6–10, where 10 means no reps left) and a note per exercise. Both show in History and the CSV export.
-- **Body measurements**: waist, chest, hips, arm, thigh, neck, and body fat %. Stored in cm and shown in inches when you use pounds. Logged in Profile, with a trend chart on Progress.
-- **Saved routines, "next time" suggestions, Tools, and export**:
-  - Reusable workout templates.
-  - Weight and rep targets based on your last sessions (progressive overload).
-  - One-rep-max and plate calculators.
-  - A JSON backup and a CSV of every set.
-- **History**: grouped list with search and month filter. The detail view shows every set. You can edit everything (date, duration, notes, sets), delete, repeat, and compare two workouts.
-- **Profile & settings**:
-  - photo, name, email, age, gender, phone, and address;
-  - height, target weight, weekly minutes goal, and a body-weight log;
-  - kg/lb, light/dark/system theme, change password, sign out, and delete account.
-- **Admin portal**: a separate site (see below) showing platform totals to accounts listed in `ADMIN_EMAILS`.
-- **Achievements**: 12 badges calculated from your real history.
+**Training**
 
-## Requirements
+- **Dashboard:** today's summary, weekly activity, streak, weekly goals, and quick start.
+- **Workout logger:** sets, reps, weight or time, rest timer, supersets and circuits, effort rating (RPE), and notes. A workout in progress survives a page refresh.
+- **Personalized plan:** weekly sessions with warm-up, main work, and cool-down, built from your goal, training days, and experience.
+- **Train by muscle:** tap up to 4 muscles on the body map to build a workout.
+- **Routines and schedule:** reusable workouts, a week view, 30-day challenges, and calendar export with reminders.
+- **Exercise library:** search and filters, video demos, favorites, and your own custom exercises.
 
-- Node.js 22.13 or newer (the `--env-file-if-exists` flag is used)
-- npm
+**Progress**
 
-## Run locally
+- **Charts:** weekly and monthly trends, consistency heatmap, muscle balance, personal records, and per-exercise progression.
+- **History:** search, edit, repeat, compare, and delete workouts.
+- **Body tracking:** weight and measurements, in kg/cm or lb/inches.
+- **Tools and achievements:** one-rep-max and plate calculators, next-time weight suggestions, and 12 badges.
 
-```sh
-npm ci
-cp .env.example .env    # then set EXERCISEAPI_KEY and MONGODB_URI (see docs/MONGODB.md)
-npm run dev
-```
+**Account**
 
-Open http://localhost:5173. The API runs on http://127.0.0.1:3001, and Vite proxies `/api` to it.
+- Profile and photo, light/dark/system theme, search, notifications, and feedback to the team.
+- JSON backup and CSV export of every set.
+- Salted scrypt password hashes, HttpOnly session cookies, and rate-limited sign-in.
 
-**First run after upgrading:** create an account. The **first account created** on a database takes over the workouts, goal, generated plan, favorites, and saved exercises from the earlier single-user version. Later accounts start empty. Databases created by the earlier upgrade build are converted automatically on start-up. Existing accounts keep working, but everyone signs in once more.
+## Quick start
 
-The SQLite file is `data/fitness.sqlite` (ignored by Git). To use another file:
+You need [Node.js](https://nodejs.org) 22.13 or newer and PostgreSQL 14 or newer. To install PostgreSQL, see
+[docs/DATABASE.md](docs/DATABASE.md).
 
-```sh
-DATABASE_PATH=/path/to/fitness.sqlite npm run api
-```
+1. **Create the database**
 
-### Admin portal
+   ```sh
+   createdb fitness_tracker
+   ```
 
-The administrator portal is a separate website from the workout tracker. To grant admin access, set `ADMIN_EMAILS` to a comma-separated list of existing account emails:
+2. **Install the packages**
 
-```sh
-ADMIN_EMAILS=admin@example.com npm run dev:admin
-```
+   ```sh
+   npm ci
+   npm --prefix backend ci
+   npm --prefix frontend ci
+   ```
 
-This starts the API and the admin site at `http://localhost:5174`. Only admins can open it: accounts listed in `ADMIN_EMAILS`, or members another admin made an admin from the portal.
+3. **Create the settings files**
 
-The admin portal manages the shared exercise catalog, assigns reusable workout-plan templates to clients, and shows each client's logged workouts and completion progress. A client is active when they have logged a workout in the last 30 days; weekly completion is completed scheduled sessions divided by scheduled sessions for clients with assigned plans.
+   ```sh
+   cp backend/.env.example backend/.env
+   cp frontend/.env.example frontend/.env
+   ```
 
-The portal has Overview (analytics), Members (add, view, edit, disable, delete), Feedback, Announcements, Exercises, Audit
-log, and System tabs.
+   | File | Setting | What it is |
+   |---|---|---|
+   | `backend/.env` | `DATABASE_URL` | PostgreSQL connection (required) |
+   | `backend/.env` | `EXERCISEAPI_KEY` | ExerciseAPI.dev key, for the exercise library and plans |
+   | `backend/.env` | `ADMIN_EMAILS` | Accounts that can open the admin portal |
+   | `backend/.env` | `TEST_DATABASE_URL` | PostgreSQL server for the backend tests |
+   | `frontend/.env` | `VITE_API_URL` | Where the API runs |
 
-**Databases:** accounts, sign-in sessions, feedback, announcements, the audit log, usage events, and app settings are stored
-in **MongoDB** (required: set `MONGODB_URI` in `.env`). Workouts, plans, routines and other training data stay in SQLite.
-Existing SQLite accounts move to MongoDB automatically on the first start, after a backup. See
-**[docs/MONGODB.md](docs/MONGODB.md)** for Atlas or local setup.
+   Never commit `.env` files. The `.env.example` files describe every setting.
 
-### Production-style run
+4. **Create the tables and starter data**
+
+   ```sh
+   npm --prefix backend run db:migrate
+   npm --prefix backend run db:seed
+   ```
+
+   Moving from the earlier SQLite + MongoDB version? Skip `db:seed` and follow
+   [Moving data](docs/DATABASE.md#moving-data-from-sqlite-and-mongodb) instead.
+
+5. **Start the app**
+
+   ```sh
+   npm run dev
+   ```
+
+   Open http://localhost:5173. The API runs on http://localhost:3001.
+
+> Use `localhost`, not `127.0.0.1`. Otherwise the sign-in cookie is not sent.
+
+## Admin portal
 
 ```sh
-npm run build
-npm run build:admin
-npm start
+npm run dev:admin
 ```
 
-The tracker is served at `/` and the admin portal at `/admin/`, on `PORT` (default 3001).
+Open http://localhost:5174. This command also starts the API, so stop `npm run dev` first.
 
-## Checks
+Only admins can sign in: accounts listed in `ADMIN_EMAILS`, or members another admin made an admin.
 
-```sh
-npm test       # team API tests + upgrade/migration tests + plan generator + stats + workout session
-npm run lint
-npm run build
-```
-
-## Database changes (additive only)
-
-The team's account tables (`users`, `auth_sessions`, `user_favorite_exercises`, `user_plan_exercises`, `user_fitness_profiles`, `user_generated_workout_plans`) are unchanged. Startup migrations only **add**:
-
-| Change | Purpose |
+| Tab | Use it to |
 |---|---|
-| `users` (new columns) | Preferences: `units`, `theme`, `weekly_minutes_goal`, `height_cm`, `target_weight_kg` |
-| `user_fitness_profiles.split` | Chosen training split |
-| `body_weights` | Body-weight log per user |
-| `workout_sessions.notes` | Workout notes |
-| `session_exercises.exercise_id`, `session_exercises.category` | Links logged exercises to the catalog |
-| `exercises.muscle` | Target-muscle label |
-| `session_exercises.muscles` | Muscles each logged exercise trained (for the muscle map) |
-| `session_exercises.notes`, `session_exercises.superset_group` | Per-exercise notes and superset links (RPE lives inside the sets JSON) |
-| `body_measurements` | Waist, chest, hips, arm, thigh, neck (cm), and body fat % per date |
-| `user_routines` | Saved routines |
-| `exercise_api_cache` | Shared server-side cache of ExerciseAPI.dev responses |
+| Overview | See totals, growth, and activity |
+| Members | Add, edit, disable, or delete members |
+| Clients & plans | Assign plan templates and follow completion |
+| Catalog | Manage the shared exercises |
+| Feedback | Read and answer member feedback |
+| Announcements | Post notices for all members |
+| Member exercises | Review members' custom exercises |
+| Audit log | See every admin action |
+| System | Check the database, change settings, and see API usage |
 
-Logged sets are still stored as JSON in `session_exercises.sets_json`. Each set now may also include `weight` (always kg) and `durationSeconds`. Older rows without these fields still work.
+## Commands
 
-The original `fitness_profile`, `generated_workout_plan`, `favorite_exercises`, and `plan_exercises` tables are left in place. They are no longer written to.
+Run these from the repository root.
 
-Databases created by the earlier upgrade build are converted on start-up:
+| Command | What it does |
+|---|---|
+| `npm run dev` | API and app |
+| `npm run dev:admin` | API and admin portal |
+| `npm test` | All tests (backend needs `TEST_DATABASE_URL`) |
+| `npm run lint` | Lint backend and frontend |
+| `npm run build` | Build the app to `frontend/dist/` |
+| `npm run build:admin` | Build the admin portal to `frontend/dist/admin/` |
+| `npm --prefix backend run db:migrate` | Update the database tables |
 
-- Missing account columns are added to `users`.
-- Rows from `user_favorites` and `user_workout_plans` are copied into the team's tables.
-- Old-format sessions are cleared.
-- Passwords stored in the old format still work and are converted to the current format on the next sign-in.
+The backend tests create their own throwaway databases and drop them afterwards.
 
-## API
+## Project structure
 
-Every endpoint except `/api/health`, `/api/auth/register`, `/api/auth/login`, `/api/auth/me`, and `/api/auth/logout` requires a signed-in session. State-changing requests must send JSON; form-encoded bodies are rejected as a CSRF guard.
+```text
+backend/
+  migrations/  seeds/    database tables and starter data
+  scripts/               backup and import for the old databases
+  tests/
+  src/
+    routes/              URLs
+    middleware/          sign-in checks, security, logging, errors
+    validators/          request checks
+    controllers/         requests and responses
+    services/            business logic
+    models/              database tables
+frontend/
+  admin/                 admin portal, one file per tab
+  src/
+    routes/              URLs and access rules (ProtectedRoute, PublicOnlyRoute)
+    pages/               screens
+    components/          shared UI, charts, and app shell
+    component/           search, notifications, and icons
+    contexts/            session and app data
+    services/            API client
+    lib/                 logic with tests
+docs/                    API and database guides
+```
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| `POST` | `/api/auth/register` / `/api/auth/login` / `/api/auth/logout` | Create account / sign in / sign out |
-| `GET` | `/api/auth/me` | Current user (`{ user: null }` when signed out) |
-| `PATCH` | `/api/auth/profile` | Update name, email, photo, age, gender, phone, address, and preferences |
-| `PATCH` | `/api/auth/password` | Change password (signs out other sessions) |
-| `DELETE` | `/api/auth/account` | Delete the account (needs password) |
-| `GET` | `/api/admin/overview` | Platform totals (admins only) |
-| `GET` / `POST` / `PATCH` / `DELETE` | `/api/admin/users`, `/api/admin/users/:id` | Members CRUD (MongoDB): search / create / edit name, email, disabled, admin / delete |
-| `POST` | `/api/admin/users/:id/reset-password` | Set a one-time temporary password |
-| `GET` / `POST` / `PUT` / `DELETE` | `/api/admin/exercises[/:exerciseId]` | Manage the shared exercise catalog |
-| `GET` | `/api/admin/plans` | List reusable workout-plan templates |
-| `GET` | `/api/admin/clients` | List clients and assigned-plan summaries |
-| `GET` | `/api/admin/clients/:id/progress` | A client's logged workouts and completion progress |
-| `PUT` | `/api/admin/clients/:id/plan` | Assign a workout-plan template to a client |
-| `GET` / `DELETE` | `/api/admin/custom-exercises[/:id]` | Review / delete members' custom exercises |
-| `GET` | `/api/admin/analytics`, `/api/admin/status`, `/api/admin/api-usage` | Charts, MongoDB status, ExerciseAPI usage |
-| `DELETE` | `/api/admin/api-cache` | Clear the shared ExerciseAPI cache |
-| `GET` / `PUT` | `/api/admin/settings` | App settings (MongoDB) |
-| `GET` | `/api/admin/audit` | Audit log (MongoDB) |
-| `GET` / `POST` / `PUT` / `DELETE` | `/api/admin/announcements[/:id]` | Manage announcements (MongoDB) |
-| `GET` / `PATCH` | `/api/admin/feedback[/:id]` | Member feedback, status, reply (MongoDB) |
-| `GET` | `/api/announcements` | Live announcements for members |
-| `GET` / `POST` | `/api/feedback` | A member's own feedback / send feedback |
-| `GET` | `/api/settings` | Public settings (sign-ups and feedback on/off) |
-| `GET` | `/api/search?q=` | Search exercises, workouts, and plan sessions |
-| `GET` | `/api/notifications` | Notifications, unread count, and reminder preferences |
-| `PUT` | `/api/notifications/preferences` | Save reminder times, hydration nudges, time zone |
-| `POST` / `PATCH` | `/api/notifications/read-all`, `/api/notifications/:id/read` | Mark notifications read |
-| `GET` / `PUT` / `DELETE` | `/api/body-weights`, `/api/body-weights/:date` | Body-weight log |
-| `GET` / `PUT` | `/api/fitness-goal` | Goal, days, experience, split |
-| `GET` / `PUT` | `/api/workout-plan` | Generated weekly plan |
-| `GET` / `POST` | `/api/exercises` | Catalog (shared + your custom) / create a custom exercise |
-| `GET` / `PUT` / `DELETE` | `/api/exercises/:id` | Read / edit / delete your custom exercise |
-| `GET` / `PUT` / `DELETE` | `/api/favorites`, `/api/favorites/:id` | Favorites |
-| `POST` | `/api/favorites/external-exercises` | Favorite an ExerciseAPI.dev exercise |
-| `GET` / `PUT` / `DELETE` | `/api/plan/exercises`, `/api/plan/exercises/:id` | Saved-exercise list |
-| `POST` | `/api/plan/external-exercises` | Save an ExerciseAPI.dev exercise to the list |
-| `GET` / `POST` | `/api/workouts` | List / save workouts (sets: `completed`, `reps`, `weight` kg, `durationSeconds`) |
-| `GET` / `PUT` / `DELETE` | `/api/workouts/:id` | Read / edit (incl. sets) / delete |
-| `GET` | `/api/progress`, `/api/progress/balance` | Weekly totals, category balance |
-| `GET` / `PUT` / `DELETE` | `/api/body-measurements`, `/api/body-measurements/:date` | Body measurements |
-| `GET` / `POST` / `PUT` / `DELETE` | `/api/routines`, `/api/routines/:id` | Saved routines |
-| `GET` | `/api/export` | Download all of the signed-in account's data (JSON) |
-| `GET` | `/api/exercise-api/{status,exercises,exercises/:id,categories,muscles,equipment}` | ExerciseAPI.dev proxy (allow-listed query params) |
+- [docs/API.md](docs/API.md): every endpoint
+- [docs/DATABASE.md](docs/DATABASE.md): setup, tables, and data move
 
-## ExerciseAPI.dev notes
+## Production
 
-- The free tier allows about 100 requests per day and 20 results per request. The browser caches catalog responses for 24 hours and falls back to cached data when a request fails.
-- The API returns image *paths*, but no public image host is documented. Catalog cards therefore show a placeholder unless an image loads. Video demos (when provided) play normally.
-- Exercise names, instructions, and muscles come from ExerciseAPI.dev. Sets, reps, and rest are app recommendations.
+```sh
+VITE_API_URL= npm run build          # empty: the API is on the same domain
+VITE_API_URL= npm run build:admin    # run after build, which empties frontend/dist/
+NODE_ENV=production npm start
+```
 
-## Team contributions
+`npm start` runs only the API. On **one HTTPS domain**, a web server must:
+
+- serve `frontend/dist/`, and `frontend/dist/admin/` at `/admin/`;
+- send unknown paths to `index.html`;
+- forward `/api` to the backend.
+
+## ExerciseAPI.dev limits
+
+- The free tier allows about 100 requests per day and 20 results per request. The browser caches results for 24 hours and uses them when a request fails.
+- No public image host is documented, so cards show a placeholder when an image does not load. Videos play normally.
+- Sets, reps, and rest are the app's own recommendations.
+
+## Team
 
 | Contributor | Responsibilities |
 |---|---|
@@ -202,12 +189,3 @@ Every endpoint except `/api/health`, `/api/auth/register`, `/api/auth/login`, `/
 | Vinz | Sign-up and login screens; workout logging, active workout, and feedback |
 | Shann | Achievements and workout history |
 | Jeff | Exercise API integration and backend services |
-
-## Source structure
-
-- `src/pages/` contains the screens. File names match the original ownership: `HomeDashboard`, `FitnessGoalSelection`, `WorkoutPlan`, `ExerciseLibrary`, `ActiveWorkout` (with the post-workout feedback step), `AuthScreen`, `Achievements`, `WorkoutHistory`, `ProgressAnalytics`, `WorkoutSchedule`, `ProfilePage`, and `FeedbackPage`.
-- `src/components/` contains the shared UI kit, charts, and app shell (sidebar, top bar, and mobile tab bar).
-- `src/lib/` contains pure logic with tests: stats, the workout-session state, formatting, and theme.
-- `src/App.js` coordinates routing (`react-router-dom`) and app state.
-- `admin/` contains the standalone admin portal (one file per tab).
-- `server/` contains the Express API, authentication, and SQLite persistence; `server/admin.js` holds the admin API and `server/mongo.js` the MongoDB connection.

@@ -1,0 +1,9 @@
+export const FITNESS_GOALS = ['Build Strength', 'Build Muscle', 'Lose Weight', 'Improve Endurance', 'Get Abs', 'Stay Active'];
+export const EXPERIENCE_LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
+export const TRAINING_SPLITS = ['auto', 'full-body', 'upper-lower', 'ppl'];
+export const DIFFICULTIES = ['too-easy', 'just-right', 'too-hard', 'unfinished'];
+export const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+export const FEEDBACK_CATEGORIES = ['bug', 'idea', 'other'];
+export const FEEDBACK_STATUSES = ['open', 'in-progress', 'done'];
+export const ANNOUNCEMENT_LEVELS = ['info', 'success', 'warning'];
+export const DAY_MS = 24 * 60 * 60 * 1000;
