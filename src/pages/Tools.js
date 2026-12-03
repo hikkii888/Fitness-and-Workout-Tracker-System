@@ -65,7 +65,7 @@ function PlateCalculatorCard() {
   const { units } = useApp();
   const [target, setTarget] = useState('');
   const [bar, setBar] = useState(String(DEFAULT_BAR[units]));
-  const [enabled, setEnabled] = useState(() => DEFAULT_PLATES[units]);
+  const [enabled, setEnabled] = useState([]);
   const plates = DEFAULT_PLATES[units];
   const result = target ? platesPerSide(Number(target.replace(',', '.')), Number(bar), enabled) : null;
 

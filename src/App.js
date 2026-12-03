@@ -23,6 +23,7 @@ const ScheduleScreen = lazy(() => import('./pages/WorkoutSchedule'));
 const ProgressScreen = lazy(() => import('./pages/ProgressAnalytics'));
 const HistoryScreen = lazy(() => import('./pages/WorkoutHistory'));
 const ProfileScreen = lazy(() => import('./pages/ProfilePage'));
+const SettingsScreen = lazy(() => import('./pages/SettingsPage'));
 const AchievementsScreen = lazy(() => import('./pages/Achievements'));
 const Tools = lazy(() => import('./pages/Tools'));
 const FeedbackPage = lazy(() => import('./pages/FeedbackPage'));
@@ -249,6 +250,7 @@ function SignedInApp({ initialUser, onSignedOut }) {
             <Route element={<HistoryRoute />} path="/history" />
             <Route element={<HistoryRoute />} path="/history/:workoutId" />
             <Route element={<ProfileScreen />} path="/profile" />
+            <Route element={<SettingsScreen />} path="/settings" />
             <Route element={<AchievementsScreen />} path="/achievements" />
             <Route element={<Tools />} path="/tools" />
             <Route element={<FeedbackPage />} path="/feedback" />

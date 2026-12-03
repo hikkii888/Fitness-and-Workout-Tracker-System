@@ -3,10 +3,9 @@ import { apiRequest, sendJson } from '../api';
 import { useApp } from '../context';
 import Icon from '../component/Icon';
 import { LineChart } from '../components/charts';
-import { Avatar, ErrorAlert, Field, Modal, PageHeader, Segmented, Spinner } from '../components/ui';
+import { Avatar, ErrorAlert, Field, PageHeader, Spinner } from '../components/ui';
 import { formatDate, formatWeight, kgToUnit, localDateKey, roundWeight, unitToKg } from '../lib/format';
 import { normalizeFitnessProfile } from '../workoutPlan';
-import { downloadFile, workoutsToCsv } from '../lib/exportCsv';
 import { MEASUREMENTS, formatMeasurement, fromDisplay, lengthUnit } from '../lib/measurements';
 
 function Section({ title, description, children }) {
@@ -188,40 +187,6 @@ function MeasurementsSection() {
   );
 }
 
-function DataExportSection() {
-  const { workouts, units, notify } = useApp();
-  const [busy, setBusy] = useState('');
-  const today = localDateKey();
-  const exportJson = async () => {
-    setBusy('json');
-    try {
-      const data = await apiRequest('/export');
-      downloadFile(`form-export-${today}.json`, JSON.stringify(data, null, 2), 'application/json');
-      notify('Your data was downloaded.');
-    } catch (requestError) {
-      notify(requestError.message, 'error');
-    } finally {
-      setBusy('');
-    }
-  };
-  const exportCsv = () => {
-    downloadFile(`form-workouts-${today}.csv`, workoutsToCsv(workouts, units), 'text/csv;charset=utf-8');
-    notify('Workout sets downloaded as CSV.');
-  };
-  return (
-    <Section description="Download a copy of everything saved to your account. Files stay on your computer." title="Your data">
-      <div className="flex flex-wrap gap-2">
-        <button className="btn-secondary" disabled={busy === 'json'} onClick={exportJson} type="button">{busy === 'json' ? <Spinner /> : <Icon name="note" />}Download all data (JSON)</button>
-        <button className="btn-secondary" disabled={!workouts.length} onClick={exportCsv} type="button"><Icon name="layers" />Download workout sets (CSV)</button>
-      </div>
-      <p className="mt-3 text-xs text-muted">
-        JSON includes your profile, goal, plan, workouts, body weights, routines, custom exercises, and favorites.
-        The CSV has one row per set and opens in Excel or Google Sheets{workouts.length ? '' : ' (log a workout first)'}.
-      </p>
-    </Section>
-  );
-}
-
 const GENDER_OPTIONS = ['Woman', 'Man', 'Non-binary', 'Self-describe', 'Prefer not to say'];
 const ADDRESS_FIELDS = [
   ['phone', 'Phone number', 'tel', 30, 'tel'],
@@ -340,18 +305,13 @@ function PersonalInfoSection() {
 }
 
 function ProfileScreen() {
-  const { user, units, fitnessProfile, navigate, signOut, notify } = useApp();
+  const { user, units, fitnessProfile, navigate } = useApp();
   const { saving, error, save } = useSaver();
   const [fitness, setFitness] = useState({
     heightCm: user.heightCm ?? '',
     targetWeight: user.targetWeightKg ? String(roundWeight(kgToUnit(user.targetWeightKg, units))) : '',
     weeklyMinutesGoal: String(user.weeklyMinutesGoal),
   });
-  const [password, setPassword] = useState({ currentPassword: '', newPassword: '', confirm: '' });
-  const [passwordState, setPasswordState] = useState({ busy: false, error: '' });
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deletePassword, setDeletePassword] = useState('');
-  const [deleteState, setDeleteState] = useState({ busy: false, error: '' });
   const profile = normalizeFitnessProfile(fitnessProfile);
 
   const saveFitness = async (event) => {
@@ -366,35 +326,9 @@ function ProfileScreen() {
     }, 'Fitness info saved.');
   };
 
-  const changePassword = async (event) => {
-    event.preventDefault();
-    if (password.newPassword.length < 8) return setPasswordState({ busy: false, error: 'New password must be at least 8 characters.' });
-    if (password.newPassword !== password.confirm) return setPasswordState({ busy: false, error: 'New passwords don’t match.' });
-    setPasswordState({ busy: true, error: '' });
-    try {
-      await sendJson('/auth/password', 'PATCH', { currentPassword: password.currentPassword, newPassword: password.newPassword });
-      setPassword({ currentPassword: '', newPassword: '', confirm: '' });
-      setPasswordState({ busy: false, error: '' });
-      notify('Password changed. Other devices were signed out.');
-    } catch (requestError) {
-      setPasswordState({ busy: false, error: requestError.message });
-    }
-  };
-
-  const deleteAccount = async () => {
-    setDeleteState({ busy: true, error: '' });
-    try {
-      await sendJson('/auth/account', 'DELETE', { password: deletePassword });
-      try { window.localStorage.removeItem(`form.activeWorkout.${user.id}`); } catch { /* ignore */ }
-      window.location.assign('/login');
-    } catch (requestError) {
-      setDeleteState({ busy: false, error: requestError.message });
-    }
-  };
-
   return (
     <div className="space-y-5">
-      <PageHeader description="Manage your account, fitness details, and app preferences." eyebrow="Profile" title="Profile & settings" />
+      <PageHeader actions={<button className="btn-secondary" onClick={() => navigate('/settings')} type="button">Open settings</button>} description="Manage your personal details and fitness measurements." eyebrow="Profile" title="Your profile" />
 
       <section className="card flex flex-col items-start gap-4 p-5 sm:flex-row sm:items-center sm:p-6">
         <Avatar className="h-16 w-16 text-xl" name={user.name} src={user.avatarDataUrl} />
@@ -426,54 +360,6 @@ function ProfileScreen() {
 
       <MeasurementsSection />
 
-      <Section description="Choose how weights are shown and the look of the app." title="Preferences">
-        <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div><p className="text-sm font-semibold">Weight units</p><p className="text-xs text-muted">Stored safely in kg; shown in your choice.</p></div>
-            <Segmented label="Weight units" onChange={(value) => save('units', { units: value }, `Units set to ${value}.`)} options={[{ value: 'kg', label: 'Kilograms' }, { value: 'lb', label: 'Pounds' }]} value={user.units} />
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div><p className="text-sm font-semibold">Theme</p><p className="text-xs text-muted">System follows your device setting.</p></div>
-            <Segmented label="Theme" onChange={(value) => save('theme', { theme: value }, 'Theme updated.')} options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} value={user.theme} />
-          </div>
-          <ErrorAlert message={error.units || error.theme} />
-        </div>
-      </Section>
-
-      <Section description="Changing your password signs out your other sessions." title="Security">
-        <form className="grid gap-4 sm:grid-cols-3" onSubmit={changePassword}>
-          <Field label="Current password"><input autoComplete="current-password" className="input" onChange={(event) => setPassword({ ...password, currentPassword: event.target.value })} required type="password" value={password.currentPassword} /></Field>
-          <Field label="New password"><input autoComplete="new-password" className="input" minLength={8} onChange={(event) => setPassword({ ...password, newPassword: event.target.value })} required type="password" value={password.newPassword} /></Field>
-          <Field label="Confirm new password"><input autoComplete="new-password" className="input" onChange={(event) => setPassword({ ...password, confirm: event.target.value })} required type="password" value={password.confirm} /></Field>
-          <div className="sm:col-span-3">
-            <ErrorAlert className="mb-3" message={passwordState.error} />
-            <div className="flex flex-wrap gap-2">
-              <button className="btn-primary" disabled={passwordState.busy || !password.currentPassword || !password.newPassword} type="submit">{passwordState.busy && <Spinner />}Change password</button>
-              <button className="btn-secondary" onClick={signOut} type="button"><Icon name="logout" />Sign out</button>
-            </div>
-          </div>
-        </form>
-      </Section>
-
-      <DataExportSection />
-
-      <section className="rounded-2xl border border-danger/30 bg-danger/5 p-5 sm:p-6">
-        <h2 className="font-semibold text-danger">Delete account</h2>
-        <p className="mt-1 text-sm text-muted">Permanently removes your account, workouts, plan, body weights, and custom exercises. This can’t be undone.</p>
-        <button className="btn-danger mt-4" onClick={() => { setDeleteOpen(true); setDeletePassword(''); setDeleteState({ busy: false, error: '' }); }} type="button">Delete my account</button>
-      </section>
-
-      <Modal
-        footer={<><button className="btn-secondary" disabled={deleteState.busy} onClick={() => setDeleteOpen(false)} type="button">Cancel</button><button className="btn-danger" disabled={deleteState.busy || !deletePassword} onClick={deleteAccount} type="button">{deleteState.busy && <Spinner />}Delete forever</button></>}
-        onClose={deleteState.busy ? undefined : () => setDeleteOpen(false)}
-        open={deleteOpen}
-        size="sm"
-        title="Delete your account?"
-      >
-        <p className="mb-4 text-sm text-muted">All of your data will be permanently deleted. Enter your password to confirm.</p>
-        <Field label="Password"><input autoComplete="current-password" className="input" onChange={(event) => setDeletePassword(event.target.value)} type="password" value={deletePassword} /></Field>
-        <ErrorAlert className="mt-3" message={deleteState.error} />
-      </Modal>
     </div>
   );
 }
