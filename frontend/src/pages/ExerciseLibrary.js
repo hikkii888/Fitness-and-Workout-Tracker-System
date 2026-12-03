@@ -3,7 +3,7 @@ import { apiRequest, exerciseApiRequest, sendJson } from '../services/api';
 import { useLocation } from 'react-router-dom';
 import { useApp } from '../contexts/AppContext';
 import { isExerciseApiCacheFresh, readExerciseApiCache, removeExerciseApiCache, writeExerciseApiCache } from '../services/exerciseApiCache';
-import { exerciseImageUrl, tutorialSearchUrl } from '../exerciseMedia';
+import { exerciseImageUrl, isPushUpDemoExercise, pushUpVideoEmbedUrl, tutorialSearchUrl } from '../exerciseMedia';
 import Icon from '../component/Icon';
 import { ConfirmDialog, EmptyState, ErrorAlert, Field, LoadingBlock, Modal, PageHeader, Segmented, Spinner } from '../components/ui';
 import { cx } from '../lib/cx';
@@ -178,7 +178,7 @@ function CardActions({ exercise, actions, compact = false }) {
 
 function ApiExerciseCard({ exercise, actions, onOpen }) {
   const local = actions.localFor(exercise);
-  const hasVideo = exercise.videos?.some((video) => /^https:\/\//i.test(video?.url || ''));
+  const hasVideo = isPushUpDemoExercise(exercise) || exercise.videos?.some((video) => /^https:\/\//i.test(video?.url || ''));
   return (
     <article className="card group flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-pop">
       <div className="relative">
@@ -248,13 +248,16 @@ function ExerciseDetail({ id, actions, onBack, onOpenByName }) {
   const local = actions.localFor(exercise);
   const images = (exercise.images || []).map(exerciseImageUrl).filter(Boolean);
   const videos = (exercise.videos || []).map((video) => video?.url).filter((url) => /^https:\/\//i.test(url || ''));
+  const pushUpVideo = isPushUpDemoExercise(exercise);
 
   return (
     <article className="space-y-5">
       <button className="btn-ghost -ml-2" onClick={onBack} type="button"><Icon name="arrow-left" />Back to exercises</button>
       <header className="card overflow-hidden lg:grid lg:grid-cols-[1fr_1.2fr]">
         <div className="bg-surface-2">
-          {videos[0]
+          {pushUpVideo
+            ? <video className="aspect-video h-full w-full bg-black object-contain" controls playsInline poster="/media/push-up-thumbnail.jpg" preload="metadata" src={pushUpVideoEmbedUrl()}>Your browser does not support this video.</video>
+            : videos[0]
             ? <video className="aspect-video h-full w-full bg-black object-contain" controls playsInline preload="metadata" src={videos[0]}>Your browser does not support embedded videos.</video>
             : images.length
               ? <div className="grid h-full grid-cols-2 gap-px">{images.slice(0, 2).map((src) => <ExerciseThumb className="aspect-square" exercise={src} key={src} />)}</div>
@@ -280,7 +283,7 @@ function ExerciseDetail({ id, actions, onBack, onOpenByName }) {
             <CardActions actions={actions} exercise={exercise} />
             <TutorialLink name={exercise.name} />
           </div>
-          {!videos.length && <p className="mt-3 text-xs text-muted">No video demo in the catalog for this one — the tutorial link searches YouTube for a form guide.</p>}
+          {!pushUpVideo && !videos.length && <p className="mt-3 text-xs text-muted">No video demo in the catalog for this one — the tutorial link searches YouTube for a form guide.</p>}
         </div>
       </header>
       {images.length > 2 && (
@@ -522,6 +525,7 @@ function LocalTab({ exercises, loading, error, reload, actions, favoritesOnly, i
         <ul className="grid gap-3 md:grid-cols-2">
           {visible.map((exercise) => (
             <li className="card flex gap-4 p-4" key={exercise.id}>
+              {isPushUpDemoExercise(exercise) && <ExerciseThumb className="h-24 w-24 shrink-0 rounded-xl" exercise={exercise} />}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap gap-1.5">
                   <span className="chip">{exercise.category}</span>
