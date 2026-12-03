@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "concurrently -k -n API,WEB \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
     "dev:admin": "concurrently -k -n API,ADMIN \"npm --prefix backend run dev\" \"npm --prefix frontend run dev:admin\"",
-    "api": "npm --prefix backend start",
+    "dev:all": "concurrently -k -n API,WEB,ADMIN \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\" \"npm --prefix frontend run dev:admin\"",
+    "api":"npm --prefix backend start",
     "start": "npm --prefix backend start",
     "build": "npm --prefix frontend run build",
     "build:admin": "npm --prefix frontend run build:admin",

@@ -9,7 +9,7 @@ Plan workouts, log every set, and follow your progress. Includes a separate admi
 | Database | PostgreSQL |
 | Exercise data | [ExerciseAPI.dev](https://exerciseapi.dev) (the API key stays on the server) |
 
-**Contents:** [Features](#features) · [Quick start](#quick-start) · [Admin portal](#admin-portal) · [Commands](#commands) ·
+**Contents:** [Features](#features) · [Quick start](#quick-start) · [Codespaces](#github-codespaces) · [Admin portal](#admin-portal) · [Commands](#commands) ·
 [Project structure](#project-structure) · [Production](#production) · [Team](#team)
 
 ## Features
@@ -91,6 +91,16 @@ You need [Node.js](https://nodejs.org) 22.13 or newer and PostgreSQL 14 or newer
    Open http://localhost:5173. The API runs on http://localhost:3001.
 
 > Use `localhost`, not `127.0.0.1`. Otherwise the sign-in cookie is not sent.
+
+## GitHub Codespaces
+
+1. Optional, once: at [github.com/settings/codespaces](https://github.com/settings/codespaces), add the secrets
+   `EXERCISEAPI_KEY` and `ADMIN_EMAILS` and give them access to this repository.
+2. **Code → Codespaces → Create codespace on main.**
+
+The first start installs everything, starts PostgreSQL, and creates the tables and starter data. Then the API, app and
+admin portal start on their own, and the app opens in a new tab. Find the admin portal in the **Ports** tab (port 5174).
+To start them again later, run `npm run dev:all`.
 
 ## Admin portal
 

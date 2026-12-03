@@ -6,7 +6,11 @@ import Icon from '../src/component/Icon.js';
 import AdminPortal from './AdminPortal.jsx';
 
 // In dev the member app runs on its own Vite port; when built, both are served by Express.
-const APP_URL = import.meta.env.DEV ? `${window.location.protocol}//${window.location.hostname}:5173/` : '/';
+// GitHub Codespaces puts the port in the host name instead: <name>-5174.app.github.dev.
+const CODESPACES_HOST = window.location.hostname.endsWith('.app.github.dev');
+const APP_URL = !import.meta.env.DEV ? '/'
+  : CODESPACES_HOST ? `https://${window.location.hostname.replace(/-5174\./, '-5173.')}/`
+  : `${window.location.protocol}//${window.location.hostname}:5173/`;
 
 function Brand() {
   return (

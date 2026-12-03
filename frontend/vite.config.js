@@ -30,5 +30,9 @@ export default defineConfig({
     port: 5173,
     // Fail clearly instead of silently moving to another port when the app is already running.
     strictPort: true,
+    // GitHub Codespaces serves the dev server at <name>-<port>.app.github.dev.
+    allowedHosts: ['.app.github.dev'],
+    // With VITE_API_URL empty, the browser calls /api on this server and it is forwarded to the API.
+    proxy: { '/api': 'http://localhost:3001' },
   },
 })
