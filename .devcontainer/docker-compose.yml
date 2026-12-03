@@ -5,6 +5,9 @@ services:
     volumes:
       - ../..:/workspaces:cached
     command: sleep infinity
+    environment:
+      # Without this, Vite listens only on IPv6 [::1], which Codespaces port forwarding cannot reach.
+      NODE_OPTIONS: --dns-result-order=ipv4first
     # Share the database's network so PostgreSQL is reachable at localhost:5432.
     network_mode: service:db
 
