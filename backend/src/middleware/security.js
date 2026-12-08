@@ -4,6 +4,10 @@ export function securityHeaders(_request, response, next) {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('X-Frame-Options', 'DENY');
   response.setHeader('Referrer-Policy', 'same-origin');
+  // The API only returns JSON, so nothing in a response may load scripts, styles or frames.
+  response.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  // Browsers ignore HSTS over plain HTTP; send it only where production runs on HTTPS.
+  if (env.isProduction) response.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 }
 

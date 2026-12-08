@@ -32,6 +32,13 @@ test('platform features and per-account privacy', async (context) => {
     assert.equal(response.status, 415);
   });
 
+  await context.test('sends a locked-down Content-Security-Policy', async () => {
+    const response = await fetch(`${apiUrl}/health`);
+    assert.equal(response.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'");
+    // HSTS is production-only; the test server runs in development.
+    assert.equal(response.headers.get('strict-transport-security'), null);
+  });
+
   await context.test('requires sign-in for the ExerciseAPI.dev proxy', async () => {
     assert.equal((await fetch(`${apiUrl}/exercise-api/exercises?q=bench`)).status, 401);
   });

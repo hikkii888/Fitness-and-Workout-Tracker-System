@@ -3,6 +3,8 @@ const list = (value) => (value || '').split(',').map((item) => item.trim()).filt
 export const env = {
   port: Number(process.env.PORT) || 3001,
   isProduction: process.env.NODE_ENV === 'production',
+  // Number of reverse proxies in front of the API (e.g. 1 on Render). 0 trusts no X-Forwarded-For header.
+  trustProxyHops: Number(process.env.TRUST_PROXY_HOPS) || 0,
   databaseUrl: process.env.DATABASE_URL,
   corsOrigins: list(process.env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:5174'),
   adminEmails: list(process.env.ADMIN_EMAILS).map((email) => email.toLowerCase()),
