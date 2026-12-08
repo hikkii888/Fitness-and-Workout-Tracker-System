@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest, sendJson } from '../services/api';
 import { useApp } from '../contexts/AppContext';
-import Icon from '../component/Icon';
+import Icon from '../components/Icon';
 import { ConfirmDialog, EmptyState, ErrorAlert, Field, LoadingBlock, Modal, PageHeader, Spinner } from '../components/ui';
 import { cx } from '../lib/cx';
 import {

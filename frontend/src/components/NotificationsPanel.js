@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../services/api';
-import { ErrorAlert, Field, Modal, Spinner } from '../components/ui';
+import { ErrorAlert, Field, Modal, Spinner } from './ui';
 import { cx } from '../lib/cx';
 import Icon from './Icon';
 

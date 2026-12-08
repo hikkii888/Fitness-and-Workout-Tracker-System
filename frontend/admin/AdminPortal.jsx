@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { cx } from '../src/lib/cx.js';
-import Icon from '../src/component/Icon.js';
+import Icon from '../src/components/Icon.js';
 import Announcements from './Announcements.jsx';
 import AuditLog from './AuditLog.jsx';
 import Catalog from './Catalog.jsx';

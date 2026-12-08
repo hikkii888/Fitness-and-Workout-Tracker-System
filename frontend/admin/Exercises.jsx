@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../src/services/api.js';
 import { ConfirmDialog, EmptyState } from '../src/components/ui.js';
-import Icon from '../src/component/Icon.js';
+import Icon from '../src/components/Icon.js';
 import { useAdminData } from './adminData.js';
 import { Loadable } from './shared.jsx';
 

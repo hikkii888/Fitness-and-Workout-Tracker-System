@@ -7,7 +7,7 @@ import { formatDate, pluralize } from '../lib/format';
 import { isGeneratedPlanShown } from '../lib/preferences';
 import { neglectedMuscleGroups, upcomingDays } from '../lib/upcoming';
 import { getSessionExercises, normalizeFitnessProfile, planMatchesProfile } from '../workoutPlan';
-import Icon from '../component/Icon';
+import Icon from '../components/Icon';
 import { buildMuscleWorkoutExercises, muscleWorkoutName } from './MuscleTraining';
 import { routineToWorkoutExercises } from './Routines';
 

@@ -4,9 +4,9 @@ import { apiRequest, sendJson } from '../services/api';
 import { useApp } from '../contexts/AppContext';
 import { formatClock } from '../lib/format';
 import { elapsedSeconds, sessionProgress } from '../lib/workoutSession';
-import GlobalSearchDialog from '../component/GlobalSearchDialog';
-import Icon from '../component/Icon';
-import NotificationsPanel from '../component/NotificationsPanel';
+import GlobalSearchDialog from './GlobalSearchDialog';
+import Icon from './Icon';
+import NotificationsPanel from './NotificationsPanel';
 import { Avatar } from './ui';
 import { cx } from '../lib/cx';
 

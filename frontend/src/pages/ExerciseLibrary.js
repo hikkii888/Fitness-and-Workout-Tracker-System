@@ -4,7 +4,7 @@ import { useLocation } from 'react-router-dom';
 import { useApp } from '../contexts/AppContext';
 import { isExerciseApiCacheFresh, readExerciseApiCache, removeExerciseApiCache, writeExerciseApiCache } from '../services/exerciseApiCache';
 import { exerciseImageUrl, isPushUpDemoExercise, pushUpVideoEmbedUrl, tutorialSearchUrl } from '../exerciseMedia';
-import Icon from '../component/Icon';
+import Icon from '../components/Icon';
 import { ConfirmDialog, EmptyState, ErrorAlert, Field, LoadingBlock, Modal, PageHeader, Segmented, Spinner } from '../components/ui';
 import { cx } from '../lib/cx';
 import { addExercise } from '../lib/workoutSession';

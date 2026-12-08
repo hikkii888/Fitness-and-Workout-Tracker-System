@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../contexts/AppContext';
-import Icon from '../component/Icon';
+import Icon from '../components/Icon';
 import { EmptyState, PageHeader } from '../components/ui';
 import { cx } from '../lib/cx';
 import { addDays, formatDate, formatMinutes, formatVolume, localDateKey, pluralize, startOfWeek, workoutDateKey } from '../lib/format';

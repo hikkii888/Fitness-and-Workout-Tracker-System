@@ -7,7 +7,7 @@ import { cx } from '../lib/cx';
 import { pluralize } from '../lib/format';
 import { MUSCLE_GROUPS, MUSCLE_LABELS, muscleSetsByGroup, pickExercisesForGroups } from '../lib/muscles';
 import { createPlannedExercise, normalizeFitnessProfile } from '../workoutPlan';
-import Icon from '../component/Icon';
+import Icon from '../components/Icon';
 
 /** Progress card: which muscles were trained recently, shaded by completed sets. */
 export function MuscleBalanceCard() {

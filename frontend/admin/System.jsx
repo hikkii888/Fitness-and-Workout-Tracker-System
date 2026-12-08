@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { apiRequest, sendJson } from '../src/services/api.js';
 import { BarChart } from '../src/components/charts.js';
 import { ConfirmDialog, ErrorAlert, Field, SectionTitle, Spinner } from '../src/components/ui.js';
-import Icon from '../src/component/Icon.js';
+import Icon from '../src/components/Icon.js';
 import { formatDateTime, useAdminData } from './adminData.js';
 import { Loadable, Pill } from './shared.jsx';
 

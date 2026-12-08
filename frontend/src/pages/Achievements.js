@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useApp } from '../contexts/AppContext';
-import Icon from '../component/Icon';
+import Icon from '../components/Icon';
 import { LoadingBlock, PageHeader, ProgressBar } from '../components/ui';
 import { cx } from '../lib/cx';
 import { computeAchievements } from '../lib/stats';

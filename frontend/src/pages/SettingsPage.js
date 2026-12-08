@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { apiRequest, sendJson } from '../services/api';
 import { useApp } from '../contexts/AppContext';
-import Icon from '../component/Icon';
+import Icon from '../components/Icon';
 import { ErrorAlert, Field, Modal, PageHeader, Segmented, Spinner } from '../components/ui';
 import { downloadFile, workoutsToCsv } from '../lib/exportCsv';
 import { localDateKey } from '../lib/format';

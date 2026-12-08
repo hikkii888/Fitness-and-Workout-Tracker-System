@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from '../services/api';
 import { useApp } from '../contexts/AppContext';
-import Icon from '../component/Icon';
+import Icon from '../components/Icon';
 import { BarChart, Heatmap, LineChart } from '../components/charts';
 import { EmptyState, ErrorAlert, LoadingBlock, PageHeader, ProgressBar, SectionTitle, Segmented, StatCard } from '../components/ui';
 import { formatDate, formatMinutes, formatVolume, formatWeight, kgToUnit, pluralize, roundWeight } from '../lib/format';

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest, exerciseApiRequest, sendJson } from '../services/api';
 import { useApp } from '../contexts/AppContext';
-import Icon from '../component/Icon';
+import Icon from '../components/Icon';
 import { ConfirmDialog, EmptyState, ErrorAlert, Field, Modal, PageHeader, ProgressBar, Spinner } from '../components/ui';
 import { cx } from '../lib/cx';
 import { formatClock, formatDate, formatMinutes, formatVolume, formatWeight, kgToUnit, pluralize, roundWeight, unitToKg } from '../lib/format';

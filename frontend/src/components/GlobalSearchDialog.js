@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../services/api';
-import { ErrorAlert, Modal } from '../components/ui';
+import { ErrorAlert, Modal } from './ui';
 import Icon from './Icon';
 
 const emptySearchData = { exercises: [], workouts: [], popularExercises: [] };

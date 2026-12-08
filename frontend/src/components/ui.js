@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { cx } from '../lib/cx';
-import Icon from '../component/Icon';
+import Icon from './Icon';
 
 export function Spinner({ className = 'h-4 w-4' }) {
   return (
