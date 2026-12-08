@@ -97,10 +97,21 @@ You need [Node.js](https://nodejs.org) 22.13 or newer and PostgreSQL 14 or newer
 1. Optional, once: at [github.com/settings/codespaces](https://github.com/settings/codespaces), add the secrets
    `EXERCISEAPI_KEY` and `ADMIN_EMAILS` and give them access to this repository.
 2. **Code → Codespaces → Create codespace on main.**
+3. First time only, in the Codespace terminal: start PostgreSQL, write the settings files, install, and create the
+   tables and starter data. `VITE_API_URL` stays empty so the app sends API calls through its own address.
 
-The first start installs everything, starts PostgreSQL, and creates the tables and starter data. Then the API, app and
-admin portal start on their own, and the app opens in a new tab. Find the admin portal in the **Ports** tab (port 5174).
-To start them again later, run `npm run dev:all`.
+   ```sh
+   docker run -d --name fitness-db --restart unless-stopped -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=fitness_tracker -p 5432:5432 postgres:17
+   printf 'DATABASE_URL=postgresql://postgres:postgres@localhost:5432/fitness_tracker\nPORT=3001\n' > backend/.env
+   echo 'VITE_API_URL=' > frontend/.env
+   npm ci && npm --prefix backend ci && npm --prefix frontend ci
+   npm --prefix backend run db:migrate && npm --prefix backend run db:seed
+   ```
+
+   If `node -v` shows a version below 22, run `nvm install 22` first.
+4. Start everything: `npm run dev:all`. Open the app from the **Ports** tab (port 5173); the admin portal is port 5174.
+
+After the Codespace restarts, run `docker start fitness-db` and then `npm run dev:all`.
 
 ## Admin portal
 
