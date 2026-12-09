@@ -14,6 +14,15 @@ import AnnouncementBanner from '../components/AnnouncementBanner';
 
 const dayLetters = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+// Quick start without a plan: a beginner full-body session from the seeded catalog, so it never opens empty.
+const starterWorkout = [
+  { id: 'march', name: 'March in Place', category: 'Cardio', sets: 1, reps: '60 sec', restSeconds: 30, role: 'warm-up' },
+  { id: 'squat', name: 'Bodyweight Squat', category: 'Lower body', muscle: 'Legs', sets: 3, reps: '10 reps', restSeconds: 60 },
+  { id: 'wall-push-up', name: 'Wall Push-up', category: 'Upper body', muscle: 'Chest', sets: 3, reps: '10 reps', restSeconds: 60 },
+  { id: 'bridge', name: 'Glute Bridge', category: 'Lower body', muscle: 'Glutes', sets: 3, reps: '12 reps', restSeconds: 60 },
+  { id: 'bird-dog', name: 'Bird Dog', category: 'Core', muscle: 'Core', sets: 2, reps: '10 / side', restSeconds: 45 },
+];
+
 export function RecentWorkouts({ workouts, limit = 5 }) {
   const { units } = useApp();
   if (!workouts.length) return <p className="py-6 text-center text-sm text-muted">No workouts yet — your sessions will show up here.</p>;
@@ -74,7 +83,7 @@ function Dashboard() {
   const quickStart = () => {
     if (session) return navigate('/workout');
     if (next) return startWorkout(next.session.name, getSessionExercises(next.session), { type: 'plan', sessionId: next.session.id });
-    return startWorkout('Quick workout', [], { type: 'quick' });
+    return startWorkout('Full-body starter', starterWorkout, { type: 'quick' });
   };
 
   return (
