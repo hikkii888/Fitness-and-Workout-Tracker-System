@@ -7,6 +7,7 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Field, Modal, PageHeader, Progre
 import { cx } from '../lib/cx';
 import { formatClock, formatDate, formatMinutes, formatVolume, formatWeight, kgToUnit, pluralize, roundWeight, unitToKg } from '../lib/format';
 import { lastPerformance, newRecordsInWorkout, workoutTotals } from '../lib/stats';
+import { expectedSeconds, pickFinishMessage, readLastFinishMessage, saveLastFinishMessage, workoutPace } from '../lib/finishMessage';
 import {
   addExercise, addSet, adjustRest, elapsedSeconds, moveExercise, pauseSession, removeExercise, removeSet,
   linkWithNext, restAfterSet, restRemainingSeconds, resumeSession, sessionProgress, setWeightWithFill, startRest, supersetInfo, unlinkExercise, toWorkoutPayload, updateExercise, updateSet,
@@ -331,6 +332,14 @@ function FinishModal({ open, session, workouts, units, onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const payload = useMemo(() => (open ? toWorkoutPayload(session, { difficulty, feltPain, notes }) : null), [open, session, difficulty, feltPain, notes]);
+  // Picked once per opening, so typing a comment does not change the message.
+  const cheer = useMemo(() => {
+    if (!open) return null;
+    const expected = expectedSeconds(session);
+    const actual = elapsedSeconds(session);
+    const pace = workoutPace(actual, expected);
+    return { pace, expectedMinutes: Math.max(1, Math.round(expected / 60)), message: pickFinishMessage(pace, readLastFinishMessage()) };
+  }, [open, session]);
   if (!open || !payload) return null;
   const totals = workoutTotals(payload);
   const records = newRecordsInWorkout({ ...payload, id: -1 }, workouts);
@@ -341,6 +350,7 @@ function FinishModal({ open, session, workouts, units, onClose, onSaved }) {
     setError('');
     try {
       const saved = await sendJson('/workouts', 'POST', payload);
+      if (cheer && !nothingDone) saveLastFinishMessage(cheer.message);
       onSaved(saved, records);
     } catch (requestError) {
       setError(requestError.message);
@@ -359,6 +369,15 @@ function FinishModal({ open, session, workouts, units, onClose, onSaved }) {
       size="lg"
       title="Workout summary"
     >
+      {!nothingDone && cheer && (
+        <div className="mb-4 rounded-xl border border-success/40 bg-success/10 p-4" role="status">
+          <p className="flex items-center gap-2 font-semibold"><Icon className="h-5 w-5 text-success" name="trophy" />Congratulations, workout finished!</p>
+          <p className="mt-1 text-sm">{cheer.message}</p>
+          <p className="mt-1 text-xs text-muted">
+            {cheer.pace === 'fast' ? 'Faster than' : cheer.pace === 'slow' ? 'Slower than' : 'Close to'} the estimated {formatMinutes(cheer.expectedMinutes)} for the sets you did.
+          </p>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           ['Duration', formatMinutes(payload.duration)],
