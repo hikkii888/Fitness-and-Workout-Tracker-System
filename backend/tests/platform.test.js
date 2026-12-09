@@ -60,8 +60,15 @@ test('platform features and per-account privacy', async (context) => {
 
   await context.test('stores the training split with the goal', async () => {
     const goal = { goal: 'Build Muscle', days: '3 days per week', experience: 'Beginner', split: 'ppl' };
-    assert.deepEqual(await (await alice.fetch('/fitness-goal', { method: 'PUT', body: json(goal) })).json(), goal);
+    assert.deepEqual(await (await alice.fetch('/fitness-goal', { method: 'PUT', body: json(goal) })).json(), { ...goal, equipment: 'any' });
     assert.equal((await alice.fetch('/fitness-goal', { method: 'PUT', body: json({ ...goal, split: 'bro-split' }) })).status, 400);
+  });
+
+  await context.test('stores the no-equipment option with the goal', async () => {
+    const goal = { goal: 'Lose Weight', days: '3 days per week', experience: 'Beginner', split: 'auto', equipment: 'none' };
+    assert.deepEqual(await (await alice.fetch('/fitness-goal', { method: 'PUT', body: json(goal) })).json(), goal);
+    assert.deepEqual(await (await alice.fetch('/fitness-goal')).json(), goal);
+    assert.equal((await alice.fetch('/fitness-goal', { method: 'PUT', body: json({ ...goal, equipment: 'barbell' }) })).status, 400);
   });
 
   await context.test('logs sets with weight and time, and edits them later', async () => {

@@ -234,9 +234,9 @@ test('exercise, plan, workout, and progress API workflows persist correctly', as
       body: JSON.stringify(profile),
     });
     assert.equal(saveResponse.status, 200);
-    // The training split defaults to "auto" when it is not provided.
-    assert.deepEqual(await saveResponse.json(), { ...profile, split: 'auto' });
-    assert.deepEqual(await (await fetch(`${apiUrl}/fitness-goal`)).json(), { ...profile, split: 'auto' });
+    // The training split and equipment default to "auto" and "any" when they are not provided.
+    assert.deepEqual(await saveResponse.json(), { ...profile, split: 'auto', equipment: 'any' });
+    assert.deepEqual(await (await fetch(`${apiUrl}/fitness-goal`)).json(), { ...profile, split: 'auto', equipment: 'any' });
 
     const invalidResponse = await fetch(`${apiUrl}/fitness-goal`, {
       method: 'PUT',

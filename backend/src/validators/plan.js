@@ -1,16 +1,16 @@
-import { EXPERIENCE_LEVELS, FITNESS_GOALS, TRAINING_SPLITS, WEEKDAY_NAMES } from '../utils/constants.js';
+import { EQUIPMENT_OPTIONS, EXPERIENCE_LEVELS, FITNESS_GOALS, TRAINING_SPLITS, WEEKDAY_NAMES } from '../utils/constants.js';
 import { hasOnly, isNonEmptyString, isOptionalString, isValidDateKey, readDate } from '../utils/validation.js';
 
 export function validateFitnessGoal(body) {
-  const { goal, days, experience, split = 'auto' } = body;
+  const { goal, days, experience, split = 'auto', equipment = 'any' } = body;
   const validTrainingDays = [2, 3, 4, 5, 6].map((count) => `${count} days per week`);
   if (!FITNESS_GOALS.includes(goal) || !validTrainingDays.includes(days) || !EXPERIENCE_LEVELS.includes(experience)
-    || !TRAINING_SPLITS.includes(split)) {
-    return { error: 'Provide a valid fitness goal, training frequency, experience level, and training split.' };
+    || !TRAINING_SPLITS.includes(split) || !EQUIPMENT_OPTIONS.includes(equipment)) {
+    return { error: 'Provide a valid fitness goal, training frequency, experience level, training split, and equipment.' };
   }
-  return { value: { goal, days, experience, split } };
+  return { value: { goal, days, experience, split, equipment } };
 }
-validateFitnessGoal.fields = ['goal', 'days', 'experience', 'split'];
+validateFitnessGoal.fields = ['goal', 'days', 'experience', 'split', 'equipment'];
 
 const planExerciseFields = [
   'id', 'source', 'name', 'category', 'level', 'equipment', 'primaryMuscles', 'secondaryMuscles', 'images', 'instructions', 'overview',
@@ -59,7 +59,8 @@ function isValidGeneratedPlan(plan) {
     && isOptionalString(plan.templateId, 100)
     && isOptionalString(plan.templateName, 120)
     && FITNESS_GOALS.includes(plan.profile?.goal)
-    && hasOnly(plan.profile, ['goal', 'days', 'experience', 'split'])
+    && hasOnly(plan.profile, ['goal', 'days', 'experience', 'split', 'equipment'])
+    && (plan.profile.equipment === undefined || EQUIPMENT_OPTIONS.includes(plan.profile.equipment))
     && [2, 3, 4, 5, 6].includes(trainingDays)
     && plan.profile.days === `${trainingDays} days per week`
     && EXPERIENCE_LEVELS.includes(plan.profile?.experience)

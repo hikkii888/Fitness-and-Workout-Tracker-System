@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useApp } from '../contexts/AppContext';
 import Icon from '../components/Icon';
-import { ErrorAlert, PageHeader, Spinner } from '../components/ui';
+import { ErrorAlert, LoadingBlock, PageHeader, Spinner } from '../components/ui';
 import { cx } from '../lib/cx';
 import { EXPERIENCE_LEVELS, FITNESS_GOALS, SPLIT_GOALS, TRAINING_SPLITS, normalizeFitnessProfile } from '../workoutPlan';
 
@@ -20,13 +20,25 @@ const experienceDetails = {
   Advanced: 'Several years of consistent training',
 };
 
+const equipmentOptions = [
+  { value: 'any', label: 'I have equipment', description: 'Dumbbells, machines, cables, or a gym.' },
+  { value: 'none', label: 'No equipment', description: 'Bodyweight only: train anywhere, no gear needed.' },
+];
+
+// The form copies the saved profile into its state once, so wait until the profile has loaded.
 function GoalsScreen() {
+  const { coreLoading } = useApp();
+  return coreLoading ? <LoadingBlock label="Loading your goal" rows={3} /> : <GoalsForm />;
+}
+
+function GoalsForm() {
   const { fitnessProfile, saveFitnessProfile, navigate } = useApp();
   const initial = normalizeFitnessProfile(fitnessProfile);
   const [goal, setGoal] = useState(initial?.goal || 'Build Strength');
   const [days, setDays] = useState(Number(initial?.days?.match(/\d/)?.[0]) || 3);
   const [experience, setExperience] = useState(initial?.experience || 'Beginner');
   const [split, setSplit] = useState(initial?.split || 'auto');
+  const [equipment, setEquipment] = useState(initial?.equipment || 'any');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const splitApplies = SPLIT_GOALS.includes(goal);
@@ -36,7 +48,7 @@ function GoalsScreen() {
     setSaving(true);
     setError('');
     try {
-      await saveFitnessProfile({ goal, days: `${days} days per week`, experience, split: splitApplies ? split : 'auto' });
+      await saveFitnessProfile({ goal, days: `${days} days per week`, experience, split: splitApplies ? split : 'auto', equipment });
     } catch (requestError) {
       setError(requestError.message);
       setSaving(false);
@@ -107,6 +119,19 @@ function GoalsScreen() {
         <div className={cx('grid gap-3 sm:grid-cols-2 lg:grid-cols-4', !splitApplies && 'pointer-events-none opacity-50')} role="radiogroup">
           {TRAINING_SPLITS.map((option) => (
             <button aria-checked={split === option.value} className={cx('rounded-xl border p-4 text-left transition', split === option.value ? 'border-brand bg-brand/10' : 'border-line hover:bg-surface-2')} disabled={!splitApplies} key={option.value} onClick={() => setSplit(option.value)} role="radio" type="button">
+              <span className="block text-sm font-semibold">{option.label}</span>
+              <span className="mt-0.5 block text-xs text-muted">{option.description}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h2 className="h-title mb-1">5. Equipment</h2>
+        <p className="mb-4 text-sm text-muted">Training at home with nothing? Your plan, muscle workouts, and exercise suggestions will use bodyweight moves only.</p>
+        <div className="grid gap-3 sm:grid-cols-2" role="radiogroup">
+          {equipmentOptions.map((option) => (
+            <button aria-checked={equipment === option.value} className={cx('rounded-xl border p-4 text-left transition', equipment === option.value ? 'border-brand bg-brand/10' : 'border-line hover:bg-surface-2')} key={option.value} onClick={() => setEquipment(option.value)} role="radio" type="button">
               <span className="block text-sm font-semibold">{option.label}</span>
               <span className="mt-0.5 block text-xs text-muted">{option.description}</span>
             </button>

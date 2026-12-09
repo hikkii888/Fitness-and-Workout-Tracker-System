@@ -6,7 +6,7 @@ import { cx } from '../lib/cx';
 import { formatDate, pluralize } from '../lib/format';
 import { isGeneratedPlanShown } from '../lib/preferences';
 import { neglectedMuscleGroups, upcomingDays } from '../lib/upcoming';
-import { getSessionExercises, normalizeFitnessProfile, planMatchesProfile } from '../workoutPlan';
+import { equipmentFilterFor, getSessionExercises, normalizeFitnessProfile, planMatchesProfile } from '../workoutPlan';
 import Icon from '../components/Icon';
 import { buildMuscleWorkoutExercises, muscleWorkoutName } from './MuscleTraining';
 import { routineToWorkoutExercises } from './Routines';
@@ -54,7 +54,7 @@ function UpNextCard({ compact = false }) {
     setError('');
     try {
       const groups = neglected.map((group) => group.id);
-      const exercises = await buildMuscleWorkoutExercises(groups, profile?.experience || 'Beginner', 2);
+      const exercises = await buildMuscleWorkoutExercises(groups, profile?.experience || 'Beginner', 2, equipmentFilterFor(profile));
       startWorkout(muscleWorkoutName(groups), exercises, { type: 'muscles', groups });
     } catch (requestError) {
       setError(requestError.message);

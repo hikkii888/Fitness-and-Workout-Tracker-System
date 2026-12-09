@@ -1,6 +1,8 @@
 export const FITNESS_GOALS = ['Build Strength', 'Build Muscle', 'Lose Weight', 'Improve Endurance', 'Get Abs', 'Stay Active'];
 export const EXPERIENCE_LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
 export const TRAINING_SPLITS = ['auto', 'full-body', 'upper-lower', 'ppl'];
+// 'none' = the member has no equipment (bodyweight exercises only).
+export const EQUIPMENT_OPTIONS = ['any', 'none'];
 export const DIFFICULTIES = ['too-easy', 'just-right', 'too-hard', 'unfinished'];
 export const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export const FEEDBACK_CATEGORIES = ['bug', 'idea', 'other'];

@@ -7,6 +7,8 @@ import {
   getTrainingDays,
   normalizeFitnessProfile,
   planMatchesProfile,
+  equipmentFilterFor,
+  needsNoGear,
 } from './workoutPlan.js';
 
 function catalogExercise(id, category, primaryMuscles) {
@@ -46,6 +48,7 @@ test('normalizes saved profile values and supports all requested training freque
     days: '4 days per week',
     experience: 'Intermediate',
     split: 'auto',
+    equipment: 'any',
   });
   assert.deepEqual(getTrainingDays('6 days per week'), [
     'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
@@ -173,6 +176,21 @@ test('honours an explicitly chosen training split', () => {
   assert.equal(plan.profile.split, 'ppl');
   assert.equal(planMatchesProfile(plan, { goal: 'Build Muscle', days: '3 days per week', experience: 'Beginner', split: 'ppl' }), true);
   assert.equal(planMatchesProfile(plan, { goal: 'Build Muscle', days: '3 days per week', experience: 'Beginner', split: 'auto' }), false);
+  // Switching to "no equipment" makes the old plan out of date, so a bodyweight plan gets generated.
+  assert.equal(planMatchesProfile(plan, { goal: 'Build Muscle', days: '3 days per week', experience: 'Beginner', split: 'ppl', equipment: 'none' }), false);
+});
+
+test('no-equipment profiles ask ExerciseAPI.dev for bodyweight exercises only', () => {
+  assert.equal(equipmentFilterFor({ equipment: 'none' }), 'body only');
+  assert.equal(equipmentFilterFor({ equipment: 'any' }), '');
+  assert.equal(equipmentFilterFor(null), '');
+  assert.equal(normalizeFitnessProfile({ goal: 'Lose Weight', days: '3 days per week', experience: 'Beginner', equipment: 'none' }).equipment, 'none');
+  // "body only" in ExerciseAPI.dev can still need a bench or a bar.
+  assert.equal(needsNoGear({ name: 'Bodyweight Squat' }), true);
+  assert.equal(needsNoGear({ name: 'Crab Walk' }), true);
+  assert.equal(needsNoGear({ name: 'Bench Dips' }), false);
+  assert.equal(needsNoGear({ name: 'Chin-Up' }), false);
+  assert.equal(needsNoGear({ name: 'Wide-Grip Pull-ups' }), false);
 });
 
 test('treats rear-delt exercises as pulling movements', () => {

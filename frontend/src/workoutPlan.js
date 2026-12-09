@@ -59,8 +59,20 @@ export function normalizeFitnessProfile(profile) {
     days: `${days} days per week`,
     experience: legacyExperienceNames[profile.experience] || profile.experience,
     split: SPLIT_VALUES.includes(profile.split) ? profile.split : 'auto',
+    // 'none' = no equipment: plans and suggestions use bodyweight exercises only.
+    equipment: profile.equipment === 'none' ? 'none' : 'any',
   };
 }
+
+/** ExerciseAPI.dev equipment filter for the profile: bodyweight only when the member has no equipment. */
+export const equipmentFilterFor = (profile) => (profile?.equipment === 'none' ? 'body only' : '');
+
+// ExerciseAPI.dev labels some "body only" moves that still need furniture or a bar (Bench Dips, Chin-Up).
+// shortcut: matched by name; upgrade if the API adds a field for this.
+const HIDDEN_GEAR = /\b(bench|chair|box|bar|chin-?ups?|pull-?ups?|dips?|rings?)\b/i;
+
+/** True when an exercise can be done with no equipment at all. */
+export const needsNoGear = (exercise) => !HIDDEN_GEAR.test(String(exercise?.name || ''));
 
 /** True when a saved plan was generated from the same preferences as the current profile. */
 export function planMatchesProfile(plan, profile) {
@@ -69,7 +81,8 @@ export function planMatchesProfile(plan, profile) {
   return plan.profile.goal === normalized.goal
     && plan.profile.days === normalized.days
     && plan.profile.experience === normalized.experience
-    && (plan.profile.split || 'auto') === normalized.split;
+    && (plan.profile.split || 'auto') === normalized.split
+    && (plan.profile.equipment || 'any') === normalized.equipment;
 }
 
 export function getTrainingDays(days) {

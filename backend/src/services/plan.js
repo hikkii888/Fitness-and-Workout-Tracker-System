@@ -5,7 +5,7 @@ import { notFound } from '../utils/HttpError.js';
 import { trackEvent } from './activity.js';
 
 export async function getFitnessGoal(userId) {
-  return FitnessProfile.findByPk(userId, { attributes: ['goal', 'days', 'experience', 'split'], raw: true });
+  return FitnessProfile.findByPk(userId, { attributes: ['goal', 'days', 'experience', 'split', 'equipment'], raw: true });
 }
 
 export async function saveFitnessGoal(userId, goal) {

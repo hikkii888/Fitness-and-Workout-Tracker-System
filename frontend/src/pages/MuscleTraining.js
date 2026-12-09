@@ -6,7 +6,7 @@ import { ErrorAlert, Segmented, SectionTitle, Spinner } from '../components/ui';
 import { cx } from '../lib/cx';
 import { pluralize } from '../lib/format';
 import { MUSCLE_GROUPS, MUSCLE_LABELS, muscleSetsByGroup, pickExercisesForGroups } from '../lib/muscles';
-import { createPlannedExercise, normalizeFitnessProfile } from '../workoutPlan';
+import { createPlannedExercise, equipmentFilterFor, needsNoGear, normalizeFitnessProfile } from '../workoutPlan';
 import Icon from '../components/Icon';
 
 /** Progress card: which muscles were trained recently, shaded by completed sets. */
@@ -58,19 +58,22 @@ export function muscleWorkoutName(groups) {
 }
 
 /** Fetches ExerciseAPI.dev exercises for the muscle groups and returns planned workout exercises. */
-export async function buildMuscleWorkoutExercises(groups, experience = 'Beginner', perGroup = 2) {
+export async function buildMuscleWorkoutExercises(groups, experience = 'Beginner', perGroup = 2, equipmentFilter = '') {
   const status = await exerciseApiRequest('/status');
   if (!status?.configured) throw new Error('ExerciseAPI.dev is not configured. Add EXERCISEAPI_KEY to .env to build workouts by muscle.');
   const fetchGroup = async (group) => {
     const query = (withLevel, equipment) => new URLSearchParams({ muscle: group, limit: '20', offset: '0', ...(withLevel ? { level: experience.toLowerCase() } : {}), ...(equipment ? { equipment } : {}) });
     const usable = (response) => (Array.isArray(response?.data) ? response.data : [])
       .filter((exercise) => exercise?.name && Array.isArray(exercise.primaryMuscles) && exercise.primaryMuscles.length
-        && Array.isArray(exercise.instructions) && exercise.instructions.length && !RECOVERY_CATEGORIES.has(exercise.category));
+        && Array.isArray(exercise.instructions) && exercise.instructions.length && !RECOVERY_CATEGORIES.has(exercise.category)
+        && (!equipmentFilter || needsNoGear(exercise)));
     // The API returns at most 20 results in alphabetical order, so also ask for common equipment
     // to get past the "A…" names (e.g. Dumbbell Lateral Raise, Cable Curl).
-    const pages = await Promise.all(['', 'dumbbell', 'cable'].map((equipment) => exerciseApiRequest(`/exercises?${query(true, equipment)}`)));
+    // With no equipment, only bodyweight exercises are asked for.
+    const equipmentList = equipmentFilter ? [equipmentFilter] : ['', 'dumbbell', 'cable'];
+    const pages = await Promise.all(equipmentList.map((equipment) => exerciseApiRequest(`/exercises?${query(true, equipment)}`)));
     let items = [...new Map(pages.flatMap(usable).map((exercise) => [exercise.id || exercise.name, exercise])).values()];
-    if (items.length < perGroup) items = [...items, ...usable(await exerciseApiRequest(`/exercises?${query(false)}`))];
+    if (items.length < perGroup) items = [...items, ...usable(await exerciseApiRequest(`/exercises?${query(false, equipmentFilter)}`))];
     return items;
   };
   const lists = await Promise.all(groups.map(fetchGroup));
@@ -97,7 +100,7 @@ export function TrainByMuscleCard() {
   const build = async () => {
     setState({ loading: true, error: '' });
     try {
-      const exercises = await buildMuscleWorkoutExercises(selected, experience, perGroup);
+      const exercises = await buildMuscleWorkoutExercises(selected, experience, perGroup, equipmentFilterFor(profile));
       setState({ loading: false, error: '' });
       startWorkout(muscleWorkoutName(selected), exercises, { type: 'muscles', groups: selected });
     } catch (error) {

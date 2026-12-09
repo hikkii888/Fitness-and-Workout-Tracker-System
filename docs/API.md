@@ -35,7 +35,7 @@ Every endpoint except `/api/health`, `/api/settings`, `/api/auth/register`, `/ap
 | `PUT` | `/api/notifications/preferences` | Save reminder times, hydration nudges, time zone |
 | `POST` / `PATCH` | `/api/notifications/read-all`, `/api/notifications/:id/read` | Mark notifications read |
 | `GET` / `PUT` / `DELETE` | `/api/body-weights`, `/api/body-weights/:date` | Body-weight log |
-| `GET` / `PUT` | `/api/fitness-goal` | Goal, days, experience, split |
+| `GET` / `PUT` | `/api/fitness-goal` | Goal, days, experience, split, equipment (`any`, or `none` for bodyweight only) |
 | `GET` / `PUT` | `/api/workout-plan` | Generated weekly plan |
 | `GET` / `POST` | `/api/exercises` | Catalog (shared + your custom) / create a custom exercise |
 | `GET` / `PUT` / `DELETE` | `/api/exercises/:id` | Read / edit / delete your custom exercise |

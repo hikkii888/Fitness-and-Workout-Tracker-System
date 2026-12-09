@@ -23,7 +23,13 @@ function recommendationFor(profile) {
     'Lose Weight': 'conditioning',
     'Stay Active': 'mobility',
   }[profile.goal] || '';
-  return { category, muscle: profile.goal === 'Get Abs' ? 'core' : '', level: profile.experience?.toLowerCase() || '' };
+  return {
+    category,
+    muscle: profile.goal === 'Get Abs' ? 'core' : '',
+    level: profile.experience?.toLowerCase() || '',
+    // No equipment: start on bodyweight exercises (the filter can still be changed).
+    equipment: profile.equipment === 'none' ? 'body only' : '',
+  };
 }
 
 function responseData(response) {
@@ -314,7 +320,7 @@ function DiscoverTab({ actions, onOpen }) {
   const recommended = useMemo(() => recommendationFor(fitnessProfile), [fitnessProfile]);
   const [configured, setConfigured] = useState(null);
   const [statusError, setStatusError] = useState(null);
-  const [filters, setFilters] = useState({ q: '', category: recommended.category, muscle: recommended.muscle, level: recommended.level, equipment: '', hasVideo: '' });
+  const [filters, setFilters] = useState({ q: '', category: recommended.category, muscle: recommended.muscle, level: recommended.level, equipment: recommended.equipment || '', hasVideo: '' });
   const [debouncedQ, setDebouncedQ] = useState('');
   const [offset, setOffset] = useState(0);
   const [references, setReferences] = useState({ categories: [], muscles: [], equipment: [], error: null });
@@ -577,7 +583,7 @@ function LocalTab({ exercises, loading, error, reload, actions, favoritesOnly, i
 }
 
 function Library({ searchedName }) {
-  const { notify } = useApp();
+  const { notify, coreLoading } = useApp();
   const [tab, setTab] = useState(searchedName ? 'mine' : 'discover');
   const [detailId, setDetailId] = useState('');
   const listScroll = useRef(0);
@@ -629,7 +635,8 @@ function Library({ searchedName }) {
         title="Exercises"
       />
       {tab === 'discover'
-        ? <DiscoverTab actions={actions} onOpen={openDetail} />
+        // Discover's starting filters come from the profile, so wait until it has loaded.
+        ? (coreLoading ? <LoadingBlock label="Loading exercises" rows={3} /> : <DiscoverTab actions={actions} onOpen={openDetail} />)
         : <LocalTab actions={actions} error={local.error} exercises={local.items} favoritesOnly={tab === 'favorites'} initialQuery={tab === 'mine' ? searchedName : ''} key={`${tab}-${searchedName}`} loading={local.loading} reload={reloadLocal} />}
     </div>
     </>

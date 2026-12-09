@@ -1,3 +1,4 @@
+import { equipmentFilterFor, needsNoGear } from '../workoutPlan';
 import { exerciseApiRequest } from './api';
 import {
   isExerciseApiCacheFresh,
@@ -98,15 +99,19 @@ export async function fetchWorkoutExerciseCandidates(profile, { forceRefresh = f
   }
 
   const minimumCount = 4 * Number(String(profile.days).match(/\d/)?.[0] || 3);
+  // No equipment: every query asks for bodyweight ("body only") exercises.
+  const equipment = equipmentFilterFor(profile);
+  const withEquipment = (query) => (equipment ? { ...query, equipment } : query);
   const goalQueries = filters.categories
-    ? filters.categories.map((category) => fetchFilteredPages({ category }, level, minimumCount, forceRefresh))
-    : [fetchFilteredPages({ muscle: filters.muscle }, level, minimumCount, forceRefresh)];
+    ? filters.categories.map((category) => fetchFilteredPages(withEquipment({ category }), level, minimumCount, forceRefresh))
+    : [fetchFilteredPages(withEquipment({ muscle: filters.muscle }), level, minimumCount, forceRefresh)];
   const [goalResults, warmupResults, cooldownResults] = await Promise.all([
     Promise.all(goalQueries),
-    fetchFilteredPages({ category: 'mobility' }, level, 4, forceRefresh),
-    fetchFilteredPages({ category: 'stretching' }, level, 4, forceRefresh),
+    fetchFilteredPages(withEquipment({ category: 'mobility' }), level, 4, forceRefresh),
+    fetchFilteredPages(withEquipment({ category: 'stretching' }), level, 4, forceRefresh),
   ]);
   const goalExercises = uniqueExercises(goalResults.flat()).filter((exercise) => {
+    if (equipment && !needsNoGear(exercise)) return false;
     if (filters.muscle) {
       return exercise.primaryMuscles.some((muscle) => /rectus abdominis|obliques|transverse abdominis/i.test(muscle));
     }
@@ -120,7 +125,7 @@ export async function fetchWorkoutExerciseCandidates(profile, { forceRefresh = f
   }
   return {
     exercises: goalExercises,
-    warmups: warmupResults.filter((exercise) => exercise.category === 'mobility'),
-    cooldowns: cooldownResults.filter((exercise) => exercise.category === 'stretching'),
+    warmups: warmupResults.filter((exercise) => exercise.category === 'mobility' && (!equipment || needsNoGear(exercise))),
+    cooldowns: cooldownResults.filter((exercise) => exercise.category === 'stretching' && (!equipment || needsNoGear(exercise))),
   };
 }

@@ -7,6 +7,8 @@ export const FitnessProfile = sequelize.define('FitnessProfile', {
   days: { type: DataTypes.TEXT, allowNull: false },
   experience: { type: DataTypes.TEXT, allowNull: false },
   split: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'auto' },
+  // 'none': the member has no equipment, so plans and suggestions use bodyweight exercises only.
+  equipment: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'any' },
   created_at: DataTypes.DATE,
   updated_at: DataTypes.DATE,
 }, { tableName: 'user_fitness_profile', schema: 'public' });
